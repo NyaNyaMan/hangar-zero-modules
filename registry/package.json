@@ -1,6 +1,6 @@
 {
   "name": "@nyanyaman/hz-registry",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Module and portable runtime registry index for Hangar Zero",
   "files": [
     "registry.json"

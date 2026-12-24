@@ -1,48 +1,48 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-24T04:31:04.501Z",
+  "updated_at": "2026-12-24T04:43:50.237Z",
   "runtimes": {
     "ffmpeg": {
-      "version": "7.1",
+      "version": "9.1",
       "optional": false,
       "win-x64": {
         "archive_type": "zip",
-        "binary_path": "ffmpeg-7.1-essentials_build/bin/ffmpeg.exe",
+        "binary_path": "ffmpeg-9.1-essentials_build/bin/ffmpeg.exe",
         "extra_binaries": [
           "ffprobe.exe"
         ],
         "mirrors": [
-          "https://github.com/GyanD/codexffmpeg/releases/download/7.1/ffmpeg-7.1-essentials_build.zip"
+          "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip"
         ],
-        "sha256": "REPLACE_WITH_64_HEX_LOWERCASE_SHA256",
-        "size_bytes": 89128960
+        "sha256": "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd",
+        "size_bytes": 119467219
       }
     },
     "yt-dlp": {
-      "version": "2026.12.01",
+      "version": "2026.12.12",
       "optional": false,
       "supports_self_update": true,
       "win-x64": {
         "archive_type": "exe",
         "binary_path": "yt-dlp.exe",
         "mirrors": [
-          "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.01/yt-dlp.exe"
+          "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe"
         ],
-        "sha256": "REPLACE_WITH_64_HEX_LOWERCASE_SHA256",
-        "size_bytes": 18874368
+        "sha256": "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6",
+        "size_bytes": 23676803
       }
     },
     "deno": {
-      "version": "2.2.0",
+      "version": "2.9.10",
       "optional": true,
       "win-x64": {
         "archive_type": "zip",
         "binary_path": "deno.exe",
         "mirrors": [
-          "https://github.com/denoland/deno/releases/download/v2.2.0/deno-x86_64-pc-windows-msvc.zip"
+          "https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-pc-windows-msvc.zip"
         ],
-        "sha256": "REPLACE_WITH_64_HEX_LOWERCASE_SHA256",
-        "size_bytes": 45088768
+        "sha256": "a450f28de01bcad49005eb4a1963883e871c19a0a1f642292882e5d079f3482d",
+        "size_bytes": 44231544
       }
     }
   },
