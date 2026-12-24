@@ -25,6 +25,93 @@ const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, "..");
 const REGISTRY_PATH = path.join(REPO_ROOT, "registry", "registry.json");
 
+const CANDIDATE_GITHUB_MIRROR_PREFIXES = [
+  "https://ghfast.top/",
+  "https://gh-proxy.com/",
+  "https://hk.gh-proxy.com/",
+  "https://ghproxy.net/",
+  "https://cdn.gh-proxy.com/",
+];
+
+const FALLBACK_GITHUB_MIRROR_PREFIXES = CANDIDATE_GITHUB_MIRROR_PREFIXES.slice(0, 3);
+
+function normalizePrefix(prefix) {
+  const clean = String(prefix || "").trim();
+  if (!clean) return "";
+  return clean.endsWith("/") ? clean : `${clean}/`;
+}
+
+async function probeSinglePrefix(prefix, sampleGithubUrl) {
+  const normalized = normalizePrefix(prefix);
+  const testUrl = `${normalized}${sampleGithubUrl}`;
+  const start = Date.now();
+  const headers = { "User-Agent": "HangarZero-RuntimeSync/1.0" };
+
+  const attempt = async (method, extraHeaders = {}) => {
+    const res = await fetch(testUrl, {
+      method,
+      headers: { ...headers, ...extraHeaders },
+      redirect: "follow",
+      signal: AbortSignal.timeout(6_000),
+    });
+    const contentType = (res.headers.get("content-type") || "").toLowerCase();
+    // Cancel body immediately for GET probes so large binaries aren't downloaded.
+    if (res.body) {
+      await res.body.cancel().catch(() => {});
+    }
+    return { status: res.status, ok: res.ok, contentType };
+  };
+
+  try {
+    let result = await attempt("HEAD");
+    if (result.status === 405 || result.status === 501) {
+      result = await attempt("GET", { Range: "bytes=0-0" });
+    }
+    const latency = Date.now() - start;
+    if (!result.ok) {
+      return { prefix: normalized, ok: false, reason: `HTTP ${result.status} (${latency} ms)` };
+    }
+    if (result.contentType.includes("text/html")) {
+      return {
+        prefix: normalized,
+        ok: false,
+        reason: `unexpected Content-Type: ${result.contentType} (${latency} ms)`,
+      };
+    }
+    return {
+      prefix: normalized,
+      ok: true,
+      reason: `HTTP ${result.status} ${result.contentType || "(no content-type)"} (${latency} ms)`,
+    };
+  } catch (err) {
+    const latency = Date.now() - start;
+    return { prefix: normalized, ok: false, reason: `${err.message} (${latency} ms)` };
+  }
+}
+
+async function probeGithubMirrorPrefixes(sampleGithubUrl) {
+  console.log(`\n[mirrors] Probing ${CANDIDATE_GITHUB_MIRROR_PREFIXES.length} GitHub mirror prefix(es) against ${sampleGithubUrl} ...`);
+  const results = await Promise.all(
+    CANDIDATE_GITHUB_MIRROR_PREFIXES.map((prefix) => probeSinglePrefix(prefix, sampleGithubUrl)),
+  );
+  const verified = [];
+  for (const r of results) {
+    if (r.ok) {
+      console.log(`[mirrors] PASS ${r.prefix} -> ${r.reason}`);
+      verified.push(r.prefix);
+    } else {
+      console.warn(`[mirrors] FAIL ${r.prefix} -> ${r.reason}`);
+    }
+  }
+  if (verified.length === 0) {
+    console.warn(
+      `[mirrors] No candidate prefix passed probe from runner; keeping top ${FALLBACK_GITHUB_MIRROR_PREFIXES.length} defaults.`,
+    );
+    return [...FALLBACK_GITHUB_MIRROR_PREFIXES];
+  }
+  return verified;
+}
+
 function githubHeaders() {
   const headers = {
     "User-Agent": "HangarZero-RuntimeSync/1.0",
@@ -321,6 +408,7 @@ async function syncOneRuntime(spec, existingEntry, tmpDir) {
 async function main() {
   const regObj = JSON.parse(fs.readFileSync(REGISTRY_PATH, "utf8"));
   const beforeRuntimes = JSON.stringify(regObj.runtimes || {});
+  const beforePrefixes = JSON.stringify(regObj.github_mirror_prefixes || []);
   const nextRuntimes = { ...(regObj.runtimes || {}) };
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "hz-sync-rt-"));
@@ -366,14 +454,35 @@ async function main() {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 
-  regObj.runtimes = nextRuntimes;
-  const afterRuntimes = JSON.stringify(regObj.runtimes);
-  if (beforeRuntimes !== afterRuntimes) {
-    regObj.updated_at = new Date().toISOString();
-    fs.writeFileSync(REGISTRY_PATH, JSON.stringify(regObj, null, 2) + "\n", "utf8");
-    console.log(`\n[registry] Updated ${REGISTRY_PATH}`);
+  const sampleGithubUrl =
+    nextRuntimes["yt-dlp"]?.["win-x64"]?.mirrors?.find((u) =>
+      String(u).toLowerCase().startsWith("https://github.com/"),
+    ) ||
+    nextRuntimes["deno"]?.["win-x64"]?.mirrors?.find((u) =>
+      String(u).toLowerCase().startsWith("https://github.com/"),
+    ) ||
+    "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
+
+  const nextPrefixes = await probeGithubMirrorPrefixes(sampleGithubUrl);
+
+  const afterRuntimes = JSON.stringify(nextRuntimes);
+  const afterPrefixes = JSON.stringify(nextPrefixes);
+  const changed = beforeRuntimes !== afterRuntimes || beforePrefixes !== afterPrefixes;
+
+  if (changed) {
+    const nextRegObj = {
+      schema_version: regObj.schema_version ?? 1,
+      updated_at: new Date().toISOString(),
+      github_mirror_prefixes: nextPrefixes,
+      runtimes: nextRuntimes,
+      modules: regObj.modules || [],
+    };
+    fs.writeFileSync(REGISTRY_PATH, JSON.stringify(nextRegObj, null, 2) + "\n", "utf8");
+    console.log(
+      `\n[registry] Updated ${REGISTRY_PATH} (runtimesChanged=${beforeRuntimes !== afterRuntimes}, prefixesChanged=${beforePrefixes !== afterPrefixes})`,
+    );
   } else {
-    console.log("\n[registry] All runtimes are already up to date; no changes.");
+    console.log("\n[registry] All runtimes and mirror prefixes are already up to date; no changes.");
   }
 }
 
