@@ -1,0 +1,85 @@
+name: Sync Portable Runtimes
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_npm:
+        description: "Publish updated @nyanyaman/hz-registry to npm"
+        required: true
+        default: true
+        type: boolean
+  schedule:
+    # Weekly every Monday at 03:00 UTC
+    - cron: "0 3 * * 1"
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Sync upstream ffmpeg, yt-dlp, and deno
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUNTIME_MIRROR_BASE: ${{ vars.RUNTIME_MIRROR_BASE }}
+        run: node scripts/sync-runtimes.mjs
+
+      - name: Detect registry changes
+        id: diff
+        shell: pwsh
+        run: |
+          git diff --quiet registry/registry.json
+          if ($LASTEXITCODE -ne 0) {
+            Write-Output "changed=true" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Output "changed=false" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Publish updated registry index to npm
+        if: ${{ steps.diff.outputs.changed == 'true' && (github.event_name == 'schedule' || inputs.publish_npm == true) }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || secrets.HANGAR_ZERO }}
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:NODE_AUTH_TOKEN)) {
+            Write-Warning "Neither NPM_TOKEN nor HANGAR_ZERO secret is set; skipping npm publish."
+            exit 0
+          }
+          Push-Location registry
+          $regPkg = (Get-Content package.json -Raw | ConvertFrom-Json).name
+          npm version patch --no-git-tag-version
+          if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
+          Write-Host "Publishing $regPkg ..."
+          npm publish --access public
+          $pubCode = $LASTEXITCODE
+          Pop-Location
+          if ($pubCode -ne 0) { exit $pubCode }
+
+          try {
+            Write-Host "Triggering npmmirror sync for $regPkg ..."
+            Invoke-RestMethod -Method Put -Uri "https://registry-direct.npmmirror.com/$regPkg/sync" -TimeoutSec 15 | Out-Null
+          } catch {
+            Write-Warning "npmmirror sync request failed for ${regPkg}: $($_.Exception.Message)"
+          }
+
+      - name: Commit updated registry.json back to main
+        if: ${{ steps.diff.outputs.changed == 'true' }}
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add registry/registry.json registry/package.json
+          git commit -m "chore(runtimes): sync upstream sha256 and direct URLs [skip ci]"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git push origin HEAD:main
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
