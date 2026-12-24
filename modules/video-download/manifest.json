@@ -1,7 +1,7 @@
 {
   "id": "video-download",
   "name": "主流平台视频下载",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "基于 yt-dlp + FFmpeg 下载主流视频平台（B 站 / YouTube 等）视频或提取音频，支持清晰度选择、MP4/MKV 封装、字幕嵌入与可选 Cookies。",
   "category": "media",
   "network_scope": "cn",

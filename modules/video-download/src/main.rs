@@ -10,7 +10,8 @@ use hz_sdk::{
 use serde::Deserialize;
 
 use crate::downloader::{
-    cleanup_part_files, move_staging_outputs, run_ytdlp_download, Container, Quality,
+    cleanup_part_files, detect_unsupported_platform, move_staging_outputs, run_ytdlp_download,
+    Container, Quality,
 };
 
 #[derive(Debug, Deserialize)]
@@ -48,7 +49,11 @@ fn run() -> Result<(), (String, String)> {
             "请填写待下载的视频链接（url）".to_string(),
         ));
     }
-    let extracted_url = extract_url(raw_url).ok_or_else(|| {
+    let extracted_opt = extract_url(raw_url);
+    if let Some(msg) = detect_unsupported_platform(raw_url, extracted_opt.as_deref()) {
+        return Err(("UNSUPPORTED_PLATFORM".to_string(), msg.to_string()));
+    }
+    let extracted_url = extracted_opt.ok_or_else(|| {
         (
             "INVALID_URL".to_string(),
             format!("未能从输入内容中提取有效的 http(s):// 链接: {raw_url}"),

@@ -273,6 +273,35 @@ fn read_lines_lossy<R: Read, F: FnMut(String)>(reader: R, mut on_line: F) {
     }
 }
 
+pub const WECHAT_CHANNELS_ERROR: &str =
+    "微信视频号采用客户端加密视频流，暂不支持通过链接直接解析；若已有本地视频文件，可直接使用格式转换、压制或转 GIF 模块处理。";
+
+pub fn detect_unsupported_platform(
+    raw_input: &str,
+    extracted_url: Option<&str>,
+) -> Option<&'static str> {
+    let raw_lower = raw_input.to_ascii_lowercase();
+    let url_lower = extracted_url.map(|u| u.to_ascii_lowercase()).unwrap_or_default();
+
+    const WECHAT_MARKERS: &[&str] = &[
+        "channels.weixin.qq.com",
+        "finder.video.qq.com",
+        "weixin://",
+    ];
+    if WECHAT_MARKERS
+        .iter()
+        .any(|m| raw_lower.contains(m) || url_lower.contains(m))
+    {
+        return Some(WECHAT_CHANNELS_ERROR);
+    }
+
+    if extracted_url.is_none() && raw_input.contains("视频号") {
+        return Some(WECHAT_CHANNELS_ERROR);
+    }
+
+    None
+}
+
 pub fn summarize_ytdlp_error(stderr_lines: &[String], stdout_lines: &[String]) -> String {
     let error_lines: Vec<&str> = stderr_lines
         .iter()
@@ -295,6 +324,35 @@ pub fn summarize_ytdlp_error(stderr_lines: &[String], stdout_lines: &[String]) -
     }
 
     String::new()
+}
+
+pub fn format_ytdlp_failure(
+    exit_code: Option<i32>,
+    stderr_lines: &[String],
+    stdout_lines: &[String],
+) -> String {
+    let code = exit_code
+        .map(|c| c.to_string())
+        .unwrap_or_else(|| "unknown".to_string());
+    let detail = summarize_ytdlp_error(stderr_lines, stdout_lines);
+    let is_unsupported_url = stderr_lines
+        .iter()
+        .any(|l| l.to_ascii_lowercase().contains("unsupported url"))
+        || detail.to_ascii_lowercase().contains("unsupported url");
+
+    if is_unsupported_url {
+        if detail.is_empty() {
+            format!("当前链接所属平台暂不受支持，或该页面无公开直链（yt-dlp exit {code}）")
+        } else {
+            format!(
+                "当前链接所属平台暂不受支持，或该页面无公开直链（yt-dlp exit {code}: {detail}）"
+            )
+        }
+    } else if detail.is_empty() {
+        format!("yt-dlp 下载失败（exit {code}）")
+    } else {
+        format!("yt-dlp 下载失败（exit {code}）: {detail}")
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -384,16 +442,11 @@ where
         if cleaned > 0 {
             emit_log("info", &format!("已清理 {cleaned} 个残留 .part/.ytdl 临时文件"));
         }
-        let code = status
-            .code()
-            .map(|c| c.to_string())
-            .unwrap_or_else(|| "unknown".to_string());
-        let detail = summarize_ytdlp_error(&stderr_lines, &stdout_tail);
-        return Err(if detail.is_empty() {
-            format!("yt-dlp 下载失败（exit {code}）")
-        } else {
-            format!("yt-dlp 下载失败（exit {code}）: {detail}")
-        });
+        return Err(format_ytdlp_failure(
+            status.code(),
+            &stderr_lines,
+            &stdout_tail,
+        ));
     }
 
     Ok(())
@@ -486,5 +539,53 @@ mod tests {
             summarize_ytdlp_error(&[], &["fallback line".to_string()]),
             "fallback line"
         );
+    }
+
+    #[test]
+    fn detect_unsupported_platform_blocks_wechat_channels_urls_and_share_text() {
+        assert_eq!(
+            detect_unsupported_platform(
+                "https://channels.weixin.qq.com/web/pages/feed?oid=123",
+                Some("https://channels.weixin.qq.com/web/pages/feed?oid=123")
+            ),
+            Some(WECHAT_CHANNELS_ERROR)
+        );
+        assert_eq!(
+            detect_unsupported_platform(
+                "https://finder.video.qq.com/251/20302/stodownload?encfilekey=abc",
+                Some("https://finder.video.qq.com/251/20302/stodownload?encfilekey=abc")
+            ),
+            Some(WECHAT_CHANNELS_ERROR)
+        );
+        assert_eq!(
+            detect_unsupported_platform("打开微信看 weixin://dl/finder", Some("weixin://dl/finder")),
+            Some(WECHAT_CHANNELS_ERROR)
+        );
+        assert_eq!(
+            detect_unsupported_platform("我在微信视频号看到一个不错的视频", None),
+            Some(WECHAT_CHANNELS_ERROR)
+        );
+        assert_eq!(
+            detect_unsupported_platform(
+                "【视频号剪辑技巧】 https://b23.tv/AbCdEf1",
+                Some("https://b23.tv/AbCdEf1")
+            ),
+            None
+        );
+        assert_eq!(
+            detect_unsupported_platform(
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn format_ytdlp_failure_translates_unsupported_url() {
+        let stderr = vec!["ERROR: Unsupported URL: https://example.com/private".to_string()];
+        let msg = format_ytdlp_failure(Some(1), &stderr, &[]);
+        assert!(msg.starts_with("当前链接所属平台暂不受支持，或该页面无公开直链"));
+        assert!(msg.contains("Unsupported URL: https://example.com/private"));
     }
 }
