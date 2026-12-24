@@ -75,19 +75,41 @@ jobs:
         run: node scripts/pack-and-update.mjs --module "${{ steps.target.outputs.module }}" --scope "${{ env.NPM_SCOPE }}" --prefix "${{ env.NPM_PKG_PREFIX }}" --repo "${{ github.repository }}"
 
       - name: Publish module packages and registry index to npm
-        if: ${{ secrets.NPM_TOKEN != '' && (github.event_name == 'push' || inputs.publish_npm == true) }}
+        if: ${{ github.event_name == 'push' || inputs.publish_npm == true }}
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || secrets.HANGAR_ZERO }}
         shell: pwsh
         run: |
-          Get-ChildItem dist\*.tgz | ForEach-Object {
-            Write-Host "Publishing $($_.FullName) ..."
-            npm publish $_.FullName --access public
+          if ([string]::IsNullOrWhiteSpace($env:NODE_AUTH_TOKEN)) {
+            Write-Warning "Neither NPM_TOKEN nor HANGAR_ZERO secret is set; skipping npm publish."
+            exit 0
+          }
+          $meta = Get-Content dist\release-meta.json -Raw | ConvertFrom-Json
+          foreach ($item in $meta) {
+            $tgz = Join-Path "dist" $item.filename
+            Write-Host "Publishing $($item.npmPkgName) from $tgz ..."
+            npm publish $tgz --access public
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           Push-Location registry
+          $regPkg = (Get-Content package.json -Raw | ConvertFrom-Json).name
           npm version patch --no-git-tag-version
+          if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
+          Write-Host "Publishing $regPkg ..."
           npm publish --access public
+          $pubCode = $LASTEXITCODE
           Pop-Location
+          if ($pubCode -ne 0) { exit $pubCode }
+
+          $toSync = @($meta | ForEach-Object { $_.npmPkgName }) + @($regPkg)
+          foreach ($pkg in $toSync) {
+            try {
+              Write-Host "Triggering npmmirror sync for $pkg ..."
+              Invoke-RestMethod -Method Put -Uri "https://registry-direct.npmmirror.com/$pkg/sync" -TimeoutSec 15 | Out-Null
+            } catch {
+              Write-Warning "npmmirror sync request failed for ${pkg}: $($_.Exception.Message)"
+            }
+          }
 
       - name: Create or update GitHub Releases for fallback URLs
         env:
@@ -103,8 +125,10 @@ jobs:
             gh release view $tag *> $null
             if ($LASTEXITCODE -ne 0) {
               gh release create $tag $tgz $sums --title "$($item.id) v$($item.version)" --notes "Automated release for $($item.npmPkgName)@$($item.version)"
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             } else {
               gh release upload $tag $tgz $sums --clobber
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             }
           }
 
@@ -117,7 +141,9 @@ jobs:
           git diff --staged --quiet
           if ($LASTEXITCODE -ne 0) {
             git commit -m "chore(registry): update index for ${{ steps.target.outputs.module }} [skip ci]"
-            git push
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            git push origin HEAD:main
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } else {
             Write-Host "No registry changes to commit."
           }
