@@ -1,6 +1,12 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-24T04:43:50.237Z",
+  "updated_at": "2026-12-24T04:53:21.252Z",
+  "github_mirror_prefixes": [
+    "https://gh-proxy.com/",
+    "https://hk.gh-proxy.com/",
+    "https://ghproxy.net/",
+    "https://cdn.gh-proxy.com/"
+  ],
   "runtimes": {
     "ffmpeg": {
       "version": "9.1",
