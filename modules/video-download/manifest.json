@@ -1,0 +1,74 @@
+{
+  "id": "video-download",
+  "name": "主流平台视频下载",
+  "version": "0.1.0",
+  "description": "基于 yt-dlp + FFmpeg 下载主流视频平台（B 站 / YouTube 等）视频或提取音频，支持清晰度选择、MP4/MKV 封装、字幕嵌入与可选 Cookies。",
+  "category": "media",
+  "network_scope": "cn",
+  "requires_runtimes": ["yt-dlp", "ffmpeg"],
+  "entry": {
+    "win-x64": {
+      "command": "video-download.exe",
+      "args": []
+    }
+  },
+  "ui_schema": [
+    {
+      "key": "url",
+      "label": "视频链接",
+      "type": "text",
+      "placeholder": "https://www.bilibili.com/video/BV...",
+      "description": "支持 B 站、YouTube 等主流平台视频链接，自动继承宿主代理设置",
+      "required": true
+    },
+    {
+      "key": "quality",
+      "label": "清晰度 / 格式偏好",
+      "type": "select",
+      "default": "best",
+      "required": true,
+      "options": [
+        { "label": "最高画质（自动合并音视频）", "value": "best" },
+        { "label": "1080p", "value": "1080p" },
+        { "label": "720p", "value": "720p" },
+        { "label": "仅音频 MP3", "value": "audio_mp3" },
+        { "label": "仅音频 M4A", "value": "audio_m4a" }
+      ]
+    },
+    {
+      "key": "container",
+      "label": "视频封装格式",
+      "type": "select",
+      "default": "mp4",
+      "description": "仅在下载视频模式时生效",
+      "required": true,
+      "options": [
+        { "label": "MP4", "value": "mp4" },
+        { "label": "MKV", "value": "mkv" }
+      ]
+    },
+    {
+      "key": "download_subtitles",
+      "label": "下载并嵌入字幕",
+      "type": "checkbox",
+      "description": "尝试抓取中英文字幕（含自动生成）并封装至视频文件",
+      "default": false
+    },
+    {
+      "key": "cookies_file",
+      "label": "Cookies 文件（可选）",
+      "type": "file",
+      "accept": ["txt"],
+      "placeholder": "Netscape 格式 cookies.txt",
+      "description": "用于下载会员/登录可见的高码率或受限视频（透传 --cookies）",
+      "required": false
+    },
+    {
+      "key": "output_dir",
+      "label": "保存目录（可选）",
+      "type": "directory",
+      "placeholder": "默认保存到用户 Downloads 目录",
+      "required": false
+    }
+  ]
+}

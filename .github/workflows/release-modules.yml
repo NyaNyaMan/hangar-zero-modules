@@ -15,6 +15,9 @@ on:
           - all
           - text-encoding
           - twitter-media
+          - format-convert
+          - media-codec
+          - video-download
       publish_npm:
         description: "Publish module .tgz and @nyanyaman/hz-registry to npm"
         required: true
@@ -160,11 +163,10 @@ jobs:
 
           $toSync = @($meta | ForEach-Object { $_.npmPkgName }) + @($regPkg)
           foreach ($pkg in $toSync) {
-            try {
-              Write-Host "Triggering npmmirror sync for $pkg ..."
-              Invoke-RestMethod -Method Put -Uri "https://registry-direct.npmmirror.com/$pkg/sync" -TimeoutSec 15 | Out-Null
-            } catch {
-              Write-Warning "npmmirror sync request failed for ${pkg}: $($_.Exception.Message)"
+            Write-Host "Triggering npmmirror sync for $pkg ..."
+            curl.exe -sS -f --max-time 15 -X PUT "https://registry-direct.npmmirror.com/$pkg/sync" *> $null
+            if ($LASTEXITCODE -ne 0) {
+              Write-Warning "npmmirror sync request failed for ${pkg} (curl exit $LASTEXITCODE); continuing."
             }
           }
 

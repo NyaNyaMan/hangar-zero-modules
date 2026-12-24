@@ -24,7 +24,13 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, "..");
 
-const AVAILABLE_MODULES = ["text-encoding", "twitter-media"];
+const AVAILABLE_MODULES = [
+  "text-encoding",
+  "twitter-media",
+  "format-convert",
+  "media-codec",
+  "video-download",
+];
 
 function parseArgs(argv) {
   const opts = {

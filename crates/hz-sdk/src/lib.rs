@@ -5,7 +5,11 @@ pub mod temp;
 
 pub use params::load_params;
 pub use protocol::{emit_done, emit_error, emit_log, emit_progress, emit_result};
-pub use runtime::{new_hidden_command, proxy_summary, resolve_ffmpeg, resolve_ytdlp};
+pub use runtime::{
+    default_downloads_dir, format_bytes, new_hidden_command, parse_ffmpeg_progress_us,
+    probe_duration_secs, proxy_summary, resolve_ffmpeg, resolve_ffprobe, resolve_ytdlp,
+    unique_output_path,
+};
 pub use temp::TempDirGuard;
 
 #[cfg(test)]
@@ -92,5 +96,32 @@ mod tests {
             p
         };
         assert!(!captured.exists());
+    }
+
+    #[test]
+    fn ffmpeg_progress_parser_handles_us_ms_and_hms() {
+        assert!((parse_ffmpeg_progress_us("out_time_us=12500000").unwrap() - 12.5).abs() < 0.001);
+        assert!((parse_ffmpeg_progress_us("out_time_ms=3000000").unwrap() - 3.0).abs() < 0.001);
+        assert!((parse_ffmpeg_progress_us("out_time=00:01:30.500000").unwrap() - 90.5).abs() < 0.001);
+        assert!(parse_ffmpeg_progress_us("out_time_us=N/A").is_none());
+        assert!(parse_ffmpeg_progress_us("fps=29.97").is_none());
+    }
+
+    #[test]
+    fn format_bytes_scales_units_cleanly() {
+        assert_eq!(format_bytes(512), "512 B");
+        assert_eq!(format_bytes(2048), "2.0 KB");
+        assert_eq!(format_bytes(5 * 1024 * 1024), "5.00 MB");
+        assert_eq!(format_bytes(3 * 1024 * 1024 * 1024), "3.00 GB");
+    }
+
+    #[test]
+    fn unique_output_path_preserves_utf8_and_deduplicates() {
+        let tmp = TempDirGuard::new("sdk-unique").expect("tempdir");
+        let p1 = unique_output_path(tmp.path(), "测试:视频*01", "mp4");
+        assert_eq!(p1.file_name().unwrap().to_string_lossy(), "测试_视频_01.mp4");
+        fs::write(&p1, b"x").expect("write");
+        let p2 = unique_output_path(tmp.path(), "测试:视频*01", "mp4");
+        assert_eq!(p2.file_name().unwrap().to_string_lossy(), "测试_视频_01_1.mp4");
     }
 }

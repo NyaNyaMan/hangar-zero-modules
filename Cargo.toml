@@ -3,6 +3,9 @@ members = [
     "crates/hz-sdk",
     "modules/text-encoding",
     "modules/twitter-media",
+    "modules/format-convert",
+    "modules/media-codec",
+    "modules/video-download",
 ]
 resolver = "2"
 

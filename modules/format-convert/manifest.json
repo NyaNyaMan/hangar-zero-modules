@@ -1,0 +1,63 @@
+{
+  "id": "format-convert",
+  "name": "通用格式转换",
+  "version": "0.1.0",
+  "description": "纯离线批量音视频与图片格式转换（MP4/MKV/WebM/MOV/MP3/FLAC/WAV/M4A/PNG/JPG/WebP），支持无损转封装与兼容重编码两档。",
+  "category": "media",
+  "network_scope": "offline",
+  "requires_runtimes": ["ffmpeg"],
+  "entry": {
+    "win-x64": {
+      "command": "format-convert.exe",
+      "args": []
+    }
+  },
+  "ui_schema": [
+    {
+      "key": "files",
+      "label": "待转换媒体文件",
+      "type": "files",
+      "description": "支持点击多选或从资源管理器直接拖入多个视频、音频或图片文件",
+      "required": true
+    },
+    {
+      "key": "target_format",
+      "label": "目标格式",
+      "type": "select",
+      "default": "mp4",
+      "required": true,
+      "options": [
+        { "label": "MP4（视频）", "value": "mp4" },
+        { "label": "MKV（视频）", "value": "mkv" },
+        { "label": "WebM（视频）", "value": "webm" },
+        { "label": "MOV（视频）", "value": "mov" },
+        { "label": "MP3（音频）", "value": "mp3" },
+        { "label": "FLAC（无损音频）", "value": "flac" },
+        { "label": "WAV（无损音频）", "value": "wav" },
+        { "label": "M4A / AAC（音频）", "value": "m4a" },
+        { "label": "PNG（图片）", "value": "png" },
+        { "label": "JPG（图片）", "value": "jpg" },
+        { "label": "WebP（图片）", "value": "webp" }
+      ]
+    },
+    {
+      "key": "convert_mode",
+      "label": "转换模式",
+      "type": "select",
+      "default": "copy",
+      "description": "无损转封装仅更换容器不重编码（失败时自动回退兼容重编码）；图片目标始终执行编码",
+      "required": true,
+      "options": [
+        { "label": "无损转封装（-c copy，极速不损画质）", "value": "copy" },
+        { "label": "兼容重编码（通用编码，兼容性最好）", "value": "reencode" }
+      ]
+    },
+    {
+      "key": "output_dir",
+      "label": "输出目录（可选）",
+      "type": "directory",
+      "placeholder": "留空则输出到原文件所在目录",
+      "required": false
+    }
+  ]
+}
