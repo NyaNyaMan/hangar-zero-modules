@@ -87,10 +87,55 @@ jobs:
           $meta = Get-Content dist\release-meta.json -Raw | ConvertFrom-Json
           foreach ($item in $meta) {
             $tgz = Join-Path "dist" $item.filename
-            Write-Host "Publishing $($item.npmPkgName) from $tgz ..."
+            Write-Host "Publishing $($item.npmPkgName)@$($item.version) from $tgz ..."
             npm publish $tgz --access public
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+
+          # Re-fetch the canonical tarball stored by npm so SHA-256, size_bytes,
+          # npmmirror URL, and GitHub Release asset are 100% byte-identical.
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          $regPath = "registry\registry.json"
+          $regObj = [System.IO.File]::ReadAllText((Resolve-Path $regPath), $utf8NoBom) | ConvertFrom-Json
+          $sumLines = @()
+          foreach ($item in $meta) {
+            $tarballUrl = $null
+            for ($attempt = 1; $attempt -le 6; $attempt++) {
+              try {
+                $pkgMeta = Invoke-RestMethod -Uri "https://registry.npmjs.org/$($item.npmPkgName)/$($item.version)" -TimeoutSec 15
+                if ($pkgMeta.dist.tarball) {
+                  $tarballUrl = [string]$pkgMeta.dist.tarball
+                  break
+                }
+              } catch {
+                Write-Host "Waiting for npm metadata ($($item.npmPkgName)) attempt $attempt/6 ..."
+              }
+              Start-Sleep -Seconds 3
+            }
+            if (-not $tarballUrl) {
+              throw "Failed to fetch dist.tarball for $($item.npmPkgName)@$($item.version)"
+            }
+            $canonicalPath = Join-Path "dist" $item.filename
+            Invoke-WebRequest -Uri $tarballUrl -OutFile $canonicalPath -TimeoutSec 60
+            $sha256 = (Get-FileHash -Path $canonicalPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            $sizeBytes = (Get-Item $canonicalPath).Length
+            $npmmirrorUrl = $tarballUrl -replace "^https://registry\.npmjs\.org/", "https://registry.npmmirror.com/"
+            $ghUrl = "https://github.com/${{ github.repository }}/releases/download/$($item.releaseTag)/$($item.filename)"
+            Write-Host "[canonical] $($item.npmPkgName) size=$sizeBytes sha256=$sha256 url=$npmmirrorUrl"
+
+            foreach ($mod in $regObj.modules) {
+              if ($mod.id -eq $item.id) {
+                $mod.packages."win-x64".sha256 = $sha256
+                $mod.packages."win-x64".size_bytes = $sizeBytes
+                $mod.packages."win-x64".mirrors = @($npmmirrorUrl, $ghUrl)
+              }
+            }
+            $sumLines += "$sha256  $($item.filename)"
+          }
+          $regObj.updated_at = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
+          [System.IO.File]::WriteAllText((Resolve-Path $regPath), (($regObj | ConvertTo-Json -Depth 12) + "`n"), $utf8NoBom)
+          [System.IO.File]::WriteAllText((Resolve-Path "dist\SHA256SUMS.txt"), (($sumLines -join "`n") + "`n"), $utf8NoBom)
+
           Push-Location registry
           $regPkg = (Get-Content package.json -Raw | ConvertFrom-Json).name
           npm version patch --no-git-tag-version
