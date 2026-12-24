@@ -16,6 +16,19 @@ pub fn new_hidden_command<S: AsRef<OsStr>>(program: S) -> Command {
     cmd
 }
 
+/// Builds a hidden `yt-dlp` command forced into UTF-8 output on Windows pipes.
+///
+/// PyInstaller builds of `yt-dlp.exe` may ignore `PYTHONUTF8`/`PYTHONIOENCODING`
+/// when writing to redirected pipes on Chinese Windows (CP936), so `--encoding utf-8`
+/// is passed explicitly alongside the Python UTF-8 environment variables.
+pub fn new_ytdlp_command<S: AsRef<OsStr>>(program: S) -> Command {
+    let mut cmd = new_hidden_command(program);
+    cmd.env("PYTHONUTF8", "1")
+        .env("PYTHONIOENCODING", "utf-8")
+        .args(["--encoding", "utf-8"]);
+    cmd
+}
+
 pub fn resolve_runtime(primary_env: &str, alias_env: &str, binary: &str) -> Option<PathBuf> {
     for key in [primary_env, alias_env] {
         if let Ok(val) = std::env::var(key) {

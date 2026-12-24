@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::thread;
 
-use hz_sdk::{emit_log, new_hidden_command, unique_output_path};
+use hz_sdk::{emit_log, new_ytdlp_command, unique_output_path};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quality {
@@ -322,10 +322,8 @@ where
         staging_dir,
     );
 
-    let mut cmd = new_hidden_command(ytdlp);
-    cmd.env("PYTHONUTF8", "1")
-        .env("PYTHONIOENCODING", "utf-8")
-        .args(&args)
+    let mut cmd = new_ytdlp_command(ytdlp);
+    cmd.args(&args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 

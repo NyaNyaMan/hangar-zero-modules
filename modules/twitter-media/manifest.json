@@ -1,7 +1,7 @@
 {
   "id": "twitter-media",
   "name": "Twitter / X 媒体保存",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "智能识别推文中的 Twitter GIF 与普通视频（支持多图/多视频推文与本地视频离线直转）：GIF 自动走 FFmpeg 两遍调色板高质量转换，普通视频无损保存原画质 MP4。",
   "category": "media",
   "network_scope": "global",

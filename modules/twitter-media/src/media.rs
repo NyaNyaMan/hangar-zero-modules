@@ -3,7 +3,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-use hz_sdk::{emit_log, new_hidden_command};
+use hz_sdk::{emit_log, new_hidden_command, new_ytdlp_command};
 use serde_json::Value;
 
 use crate::detector::{
@@ -15,7 +15,7 @@ pub fn probe_ytdlp_metadata(
     url: &str,
     cookies_file: Option<&Path>,
 ) -> Result<Value, String> {
-    let mut cmd = new_hidden_command(ytdlp);
+    let mut cmd = new_ytdlp_command(ytdlp);
     cmd.args(["-J", "--no-download"]);
     if let Some(cookies) = cookies_file {
         cmd.arg("--cookies").arg(cookies);
@@ -70,7 +70,7 @@ where
     fs::create_dir_all(&sub_dir).map_err(|e| format!("创建临时下载目录失败: {e}"))?;
 
     let output_tmpl = sub_dir.join("media.%(ext)s");
-    let mut cmd = new_hidden_command(ytdlp);
+    let mut cmd = new_ytdlp_command(ytdlp);
     cmd.arg("--newline");
     if total_entries > 1 {
         cmd.arg("--playlist-items").arg(entry_index.to_string());

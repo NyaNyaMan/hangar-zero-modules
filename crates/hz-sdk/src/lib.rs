@@ -6,9 +6,9 @@ pub mod temp;
 pub use params::load_params;
 pub use protocol::{emit_done, emit_error, emit_log, emit_progress, emit_result};
 pub use runtime::{
-    default_downloads_dir, extract_url, format_bytes, new_hidden_command, parse_ffmpeg_progress_us,
-    probe_duration_secs, proxy_summary, resolve_ffmpeg, resolve_ffprobe, resolve_ytdlp,
-    unique_output_path,
+    default_downloads_dir, extract_url, format_bytes, new_hidden_command, new_ytdlp_command,
+    parse_ffmpeg_progress_us, probe_duration_secs, proxy_summary, resolve_ffmpeg, resolve_ffprobe,
+    resolve_ytdlp, unique_output_path,
 };
 pub use temp::TempDirGuard;
 
@@ -149,5 +149,20 @@ mod tests {
         );
         assert_eq!(extract_url("这里没有链接"), None);
         assert_eq!(extract_url("https://"), None);
+    }
+
+    #[test]
+    fn new_ytdlp_command_sets_utf8_env_and_encoding_flag() {
+        use std::ffi::OsStr;
+        let cmd = new_ytdlp_command("yt-dlp.exe");
+        let args: Vec<_> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(args, vec!["--encoding", "utf-8"]);
+
+        let envs: Vec<_> = cmd.get_envs().collect();
+        assert!(envs.contains(&(OsStr::new("PYTHONUTF8"), Some(OsStr::new("1")))));
+        assert!(envs.contains(&(OsStr::new("PYTHONIOENCODING"), Some(OsStr::new("utf-8")))));
     }
 }
