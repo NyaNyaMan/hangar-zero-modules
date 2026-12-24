@@ -88,33 +88,30 @@ async function downloadAndHash(url, destPath, expectedMagic) {
 }
 
 function listZipEntries(zipPath) {
-  // Prefer PowerShell .NET ZipFile on Windows to avoid GNU/bsdtar path quirks.
-  const psScript = `Add-Type -AssemblyName System.IO.Compression.FileSystem; $z = [System.IO.Compression.ZipFile]::OpenRead($args[0]); try { $z.Entries | ForEach-Object { $_.FullName } } finally { $z.Dispose() }`;
-  const shell = process.platform === "win32" ? "pwsh" : "tar";
-  try {
-    if (shell === "pwsh") {
-      const out = execFileSync("pwsh", ["-NoProfile", "-Command", psScript, zipPath], {
-        encoding: "utf8",
-        maxBuffer: 20 * 1024 * 1024,
-      });
-      return out
-        .split(/\r?\n/)
-        .map((s) => s.trim().replaceAll("\\", "/"))
-        .filter(Boolean);
-    }
-  } catch {
-    // Fall through to tar / powershell.
-  }
+  // Pass zip path via env var so PowerShell `-Command` always receives it verbatim
+  // regardless of quoting/space rules.
+  const psScript =
+    "Add-Type -AssemblyName System.IO.Compression.FileSystem; " +
+    "$z = [System.IO.Compression.ZipFile]::OpenRead($env:HZ_ZIP_PATH); " +
+    "try { $z.Entries | ForEach-Object { $_.FullName } } finally { $z.Dispose() }";
+  const env = { ...process.env, HZ_ZIP_PATH: zipPath };
 
   if (process.platform === "win32") {
-    const out = execFileSync("powershell", ["-NoProfile", "-Command", psScript, zipPath], {
-      encoding: "utf8",
-      maxBuffer: 20 * 1024 * 1024,
-    });
-    return out
-      .split(/\r?\n/)
-      .map((s) => s.trim().replaceAll("\\", "/"))
-      .filter(Boolean);
+    for (const exe of ["pwsh", "powershell"]) {
+      try {
+        const out = execFileSync(exe, ["-NoProfile", "-Command", psScript], {
+          env,
+          encoding: "utf8",
+          maxBuffer: 20 * 1024 * 1024,
+        });
+        return out
+          .split(/\r?\n/)
+          .map((s) => s.trim().replaceAll("\\", "/"))
+          .filter(Boolean);
+      } catch {
+        // Try next fallback below.
+      }
+    }
   }
 
   const out = execFileSync("tar", ["-tf", zipPath], {
