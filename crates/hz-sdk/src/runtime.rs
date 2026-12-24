@@ -249,6 +249,39 @@ pub fn unique_output_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
     dir.join(format!("{base}_{}.{}", std::process::id(), clean_ext))
 }
 
+/// Extracts the first `http://` or `https://` URL from arbitrary share text
+/// (e.g. Bilibili title + `b23.tv` link), stopping at whitespace, control chars,
+/// or non-ASCII/CJK characters and trimming trailing sticky punctuation/brackets.
+pub fn extract_url(raw: &str) -> Option<String> {
+    let lower = raw.to_ascii_lowercase();
+    let http_pos = lower.find("http://");
+    let https_pos = lower.find("https://");
+    let start = match (http_pos, https_pos) {
+        (Some(a), Some(b)) => a.min(b),
+        (Some(a), None) => a,
+        (None, Some(b)) => b,
+        (None, None) => return None,
+    };
+
+    let candidate: String = raw[start..]
+        .chars()
+        .take_while(|ch| ch.is_ascii() && !ch.is_whitespace() && !ch.is_control())
+        .collect();
+
+    const TRAILING_PUNCT: &[char] = &[
+        '。', '，', '、', '！', '？', '】', '》', '）', '”', '’', '.', ',', ';', '!', '?', ')', ']',
+        '}', '>', '"', '\'',
+    ];
+    let cleaned = candidate.trim_end_matches(TRAILING_PUNCT);
+    let after_scheme = cleaned.split_once("://")?.1;
+    let host = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
+    if host.is_empty() {
+        return None;
+    }
+
+    Some(cleaned.to_string())
+}
+
 pub fn proxy_summary() -> String {
     for key in [
         "HTTPS_PROXY",

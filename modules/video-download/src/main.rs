@@ -4,8 +4,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use hz_sdk::{
-    default_downloads_dir, emit_done, emit_error, emit_log, emit_progress, load_params,
-    proxy_summary, resolve_ffmpeg, resolve_ytdlp, TempDirGuard,
+    default_downloads_dir, emit_done, emit_error, emit_log, emit_progress, extract_url,
+    load_params, proxy_summary, resolve_ffmpeg, resolve_ytdlp, TempDirGuard,
 };
 use serde::Deserialize;
 
@@ -41,13 +41,23 @@ fn run() -> Result<(), (String, String)> {
     let params: VideoDownloadParams =
         load_params().map_err(|e| ("INVALID_PARAMS".to_string(), e))?;
 
-    let url = params.url.trim();
-    if url.is_empty() {
+    let raw_url = params.url.trim();
+    if raw_url.is_empty() {
         return Err((
             "MISSING_INPUT".to_string(),
             "请填写待下载的视频链接（url）".to_string(),
         ));
     }
+    let extracted_url = extract_url(raw_url).ok_or_else(|| {
+        (
+            "INVALID_URL".to_string(),
+            format!("未能从输入内容中提取有效的 http(s):// 链接: {raw_url}"),
+        )
+    })?;
+    if extracted_url != raw_url {
+        emit_log("info", &format!("已从分享文本自动提取链接: {extracted_url}"));
+    }
+    let url = extracted_url.as_str();
 
     let quality = Quality::parse(&params.quality)
         .map_err(|e| ("INVALID_PARAMS".to_string(), e))?;

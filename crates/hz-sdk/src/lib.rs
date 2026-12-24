@@ -6,7 +6,7 @@ pub mod temp;
 pub use params::load_params;
 pub use protocol::{emit_done, emit_error, emit_log, emit_progress, emit_result};
 pub use runtime::{
-    default_downloads_dir, format_bytes, new_hidden_command, parse_ffmpeg_progress_us,
+    default_downloads_dir, extract_url, format_bytes, new_hidden_command, parse_ffmpeg_progress_us,
     probe_duration_secs, proxy_summary, resolve_ffmpeg, resolve_ffprobe, resolve_ytdlp,
     unique_output_path,
 };
@@ -123,5 +123,31 @@ mod tests {
         fs::write(&p1, b"x").expect("write");
         let p2 = unique_output_path(tmp.path(), "测试:视频*01", "mp4");
         assert_eq!(p2.file_name().unwrap().to_string_lossy(), "测试_视频_01_1.mp4");
+    }
+
+    #[test]
+    fn extract_url_handles_bilibili_share_punctuation_and_pure_links() {
+        assert_eq!(
+            extract_url("【超实用工具】 https://b23.tv/AbCdEf1"),
+            Some("https://b23.tv/AbCdEf1".to_string())
+        );
+        assert_eq!(
+            extract_url("快看https://b23.tv/xyz123。真不错"),
+            Some("https://b23.tv/xyz123".to_string())
+        );
+        assert_eq!(
+            extract_url("【https://b23.tv/xyz123】"),
+            Some("https://b23.tv/xyz123".to_string())
+        );
+        assert_eq!(
+            extract_url("(https://x.com/user/status/12345)."),
+            Some("https://x.com/user/status/12345".to_string())
+        );
+        assert_eq!(
+            extract_url("https://www.bilibili.com/video/BV1xx411c7mD?p=1"),
+            Some("https://www.bilibili.com/video/BV1xx411c7mD?p=1".to_string())
+        );
+        assert_eq!(extract_url("这里没有链接"), None);
+        assert_eq!(extract_url("https://"), None);
     }
 }

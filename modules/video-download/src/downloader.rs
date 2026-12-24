@@ -1,6 +1,6 @@
 use std::ffi::OsString;
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::thread;
@@ -76,6 +76,7 @@ pub fn build_ytdlp_args(
     for a in [
         "--newline",
         "--no-mtime",
+        "--no-playlist",
         "--progress-template",
         "download:[HZ-PROG] %(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s",
     ] {
@@ -155,7 +156,7 @@ pub fn build_ytdlp_args(
             "--write-subs",
             "--write-auto-subs",
             "--sub-langs",
-            "zh.*,zh-Hans,zh-Hant,en.*,en",
+            "all,-danmaku",
             "--convert-subs",
             "srt",
             "--embed-subs",
@@ -251,6 +252,51 @@ pub fn move_staging_outputs(staging_dir: &Path, output_dir: &Path) -> Result<Vec
     Ok(moved)
 }
 
+/// Reads newline-delimited lines lossily so non-UTF-8 (e.g. Windows GBK/CP936)
+/// bytes in `yt-dlp` stdout/stderr never prematurely terminate stream reading.
+fn read_lines_lossy<R: Read, F: FnMut(String)>(reader: R, mut on_line: F) {
+    let mut buf_reader = BufReader::new(reader);
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        match buf_reader.read_until(b'\n', &mut buf) {
+            Ok(0) => break,
+            Ok(_) => {
+                while matches!(buf.last(), Some(b'\n' | b'\r')) {
+                    buf.pop();
+                }
+                let line = String::from_utf8_lossy(&buf).into_owned();
+                on_line(line);
+            }
+            Err(_) => break,
+        }
+    }
+}
+
+pub fn summarize_ytdlp_error(stderr_lines: &[String], stdout_lines: &[String]) -> String {
+    let error_lines: Vec<&str> = stderr_lines
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| s.starts_with("ERROR:"))
+        .collect();
+    if !error_lines.is_empty() {
+        let start = error_lines.len().saturating_sub(2);
+        return error_lines[start..].join(" | ");
+    }
+
+    if !stderr_lines.is_empty() {
+        let start = stderr_lines.len().saturating_sub(3);
+        return stderr_lines[start..].join(" | ");
+    }
+
+    if !stdout_lines.is_empty() {
+        let start = stdout_lines.len().saturating_sub(2);
+        return stdout_lines[start..].join(" | ");
+    }
+
+    String::new()
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn run_ytdlp_download<F>(
     ytdlp: &Path,
@@ -277,7 +323,9 @@ where
     );
 
     let mut cmd = new_hidden_command(ytdlp);
-    cmd.args(&args)
+    cmd.env("PYTHONUTF8", "1")
+        .env("PYTHONIOENCODING", "utf-8")
+        .args(&args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
@@ -287,35 +335,49 @@ where
 
     let stderr_handle = child.stderr.take().map(|stderr| {
         thread::spawn(move || {
-            let mut collected = String::new();
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                if !line.trim().is_empty() {
-                    collected.push_str(&line);
-                    collected.push('\n');
+            let mut collected: Vec<String> = Vec::new();
+            read_lines_lossy(stderr, |line| {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() {
+                    let level = if trimmed.starts_with("ERROR:") {
+                        "error"
+                    } else {
+                        "warn"
+                    };
+                    emit_log(level, &format!("[yt-dlp] {trimmed}"));
+                    collected.push(trimmed.to_string());
                 }
-            }
+            });
             collected
         })
     });
 
+    let mut stdout_tail: Vec<String> = Vec::new();
     if let Some(stdout) = child.stdout.take() {
         let mut last_pct = -1.0f64;
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+        read_lines_lossy(stdout, |line| {
             if let Some(snap) = parse_progress_line(&line) {
                 if snap.percent - last_pct >= 0.5 || snap.percent >= 100.0 {
                     last_pct = snap.percent;
                     on_progress(snap);
                 }
-            } else if !line.trim().is_empty() {
-                emit_log("info", &format!("[yt-dlp] {line}"));
+            } else {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() {
+                    emit_log("info", &format!("[yt-dlp] {trimmed}"));
+                    if stdout_tail.len() >= 10 {
+                        stdout_tail.remove(0);
+                    }
+                    stdout_tail.push(trimmed.to_string());
+                }
             }
-        }
+        });
     }
 
     let status = child
         .wait()
         .map_err(|e| format!("等待 yt-dlp 进程失败: {e}"))?;
-    let stderr_text = stderr_handle
+    let stderr_lines = stderr_handle
         .and_then(|h| h.join().ok())
         .unwrap_or_default();
 
@@ -328,7 +390,7 @@ where
             .code()
             .map(|c| c.to_string())
             .unwrap_or_else(|| "unknown".to_string());
-        let detail = stderr_text.trim();
+        let detail = summarize_ytdlp_error(&stderr_lines, &stdout_tail);
         return Err(if detail.is_empty() {
             format!("yt-dlp 下载失败（exit {code}）")
         } else {
@@ -364,8 +426,12 @@ mod tests {
         assert!(v_args
             .windows(2)
             .any(|w| w == ["--merge-output-format", "mkv"]));
+        assert!(v_args.iter().any(|a| a == "--no-playlist"));
         assert!(v_args.iter().any(|a| a.contains("height<=1080")));
         assert!(v_args.iter().any(|a| a == "--embed-subs"));
+        assert!(v_args
+            .windows(2)
+            .any(|w| w == ["--sub-langs", "all,-danmaku"]));
         assert!(v_args.windows(2).any(|w| w == ["--cookies", "C:\\cookies.txt"]));
         assert!(v_args.windows(2).any(|w| w == ["--ffmpeg-location", "C:\\bin"]));
 
@@ -406,5 +472,21 @@ mod tests {
         let removed = cleanup_part_files(tmp.path());
         assert_eq!(removed, 3);
         assert!(tmp.path().join("video.mp4").is_file());
+    }
+
+    #[test]
+    fn summarize_ytdlp_error_prefers_trailing_error_lines() {
+        let stderr = vec![
+            "WARNING: some warning".to_string(),
+            "ERROR: [BiliBili] 无法解析链接".to_string(),
+        ];
+        assert_eq!(
+            summarize_ytdlp_error(&stderr, &[]),
+            "ERROR: [BiliBili] 无法解析链接"
+        );
+        assert_eq!(
+            summarize_ytdlp_error(&[], &["fallback line".to_string()]),
+            "fallback line"
+        );
     }
 }

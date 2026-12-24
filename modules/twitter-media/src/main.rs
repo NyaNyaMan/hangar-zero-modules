@@ -5,8 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use hz_sdk::{
-    emit_done, emit_error, emit_log, emit_progress, load_params, proxy_summary, resolve_ffmpeg,
-    resolve_ytdlp, TempDirGuard,
+    emit_done, emit_error, emit_log, emit_progress, extract_url, load_params, proxy_summary,
+    resolve_ffmpeg, resolve_ytdlp, TempDirGuard,
 };
 use serde::Deserialize;
 
@@ -202,6 +202,17 @@ fn run() -> Result<(), (String, String)> {
     }
 
     // Mode 1: Online Tweet URL via yt-dlp -J metadata probe + smart routing.
+    let extracted_url = extract_url(tweet_url).ok_or_else(|| {
+        (
+            "INVALID_URL".to_string(),
+            format!("未能从输入内容中提取有效的 http(s):// 链接: {tweet_url}"),
+        )
+    })?;
+    if extracted_url != tweet_url {
+        emit_log("info", &format!("已从分享文本自动提取链接: {extracted_url}"));
+    }
+    let tweet_url = extracted_url.as_str();
+
     let ytdlp = resolve_ytdlp().ok_or_else(|| {
         (
             "MISSING_RUNTIME".to_string(),
