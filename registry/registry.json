@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-24T04:53:21.252Z",
+  "updated_at": "2026-12-24T09:35:07.174Z",
   "github_mirror_prefixes": [
     "https://gh-proxy.com/",
     "https://hk.gh-proxy.com/",
@@ -54,6 +54,50 @@
   },
   "modules": [
     {
+      "id": "format-convert",
+      "name": "通用格式转换",
+      "description": "纯离线批量音视频与图片格式转换（MP4/MKV/WebM/MOV/MP3/FLAC/WAV/M4A/PNG/JPG/WebP），支持无损转封装与兼容重编码两档。",
+      "version": "0.1.0",
+      "category": "media",
+      "network_scope": "offline",
+      "requires_runtimes": [
+        "ffmpeg"
+      ],
+      "packages": {
+        "win-x64": {
+          "format": "tgz",
+          "mirrors": [
+            "https://registry.npmmirror.com/@nyanyaman/hz-format-convert/-/hz-format-convert-0.1.0.tgz",
+            "https://github.com/NyaNyaMan/hangar-zero-modules/releases/download/format-convert-v0.1.0/hz-format-convert-0.1.0.tgz"
+          ],
+          "sha256": "627d4f270a85f5ae76150c94c390143da48d70d14b93307f1729bd131128ab34",
+          "size_bytes": 202995
+        }
+      }
+    },
+    {
+      "id": "media-codec",
+      "name": "视频编解码压制",
+      "description": "离线批量视频压制（H.264 / H.265 / AV1），提供高画质/均衡/极小体积三档与音频直通或转 AAC，自动探测 NVENC/QSV/AMF 硬件加速并平滑回退 CPU 软编。",
+      "version": "0.1.0",
+      "category": "media",
+      "network_scope": "offline",
+      "requires_runtimes": [
+        "ffmpeg"
+      ],
+      "packages": {
+        "win-x64": {
+          "format": "tgz",
+          "mirrors": [
+            "https://registry.npmmirror.com/@nyanyaman/hz-media-codec/-/hz-media-codec-0.1.0.tgz",
+            "https://github.com/NyaNyaMan/hangar-zero-modules/releases/download/media-codec-v0.1.0/hz-media-codec-0.1.0.tgz"
+          ],
+          "sha256": "8c0fac955142e2cfac8ebe6e0e24d7a1856053b79ad7759040dc036dba1e262a",
+          "size_bytes": 211422
+        }
+      }
+    },
+    {
       "id": "text-encoding",
       "name": "文本编码检测与批量转换",
       "description": "纯离线批量自动探测文本字符编码（UTF-8 / GB18030 / Shift-JIS / Big5 / UTF-16）并无损转换为目标编码。",
@@ -77,7 +121,7 @@
       "id": "twitter-media",
       "name": "Twitter / X 媒体保存",
       "description": "智能识别推文中的 Twitter GIF 与普通视频（支持多图/多视频推文与本地视频离线直转）：GIF 自动走 FFmpeg 两遍调色板高质量转换，普通视频无损保存原画质 MP4。",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "category": "media",
       "network_scope": "global",
       "requires_runtimes": [
@@ -88,11 +132,34 @@
         "win-x64": {
           "format": "tgz",
           "mirrors": [
-            "https://registry.npmmirror.com/@nyanyaman/hz-twitter-media/-/hz-twitter-media-0.1.0.tgz",
-            "https://github.com/NyaNyaMan/hangar-zero-modules/releases/download/twitter-media-v0.1.0/hz-twitter-media-0.1.0.tgz"
+            "https://registry.npmmirror.com/@nyanyaman/hz-twitter-media/-/hz-twitter-media-0.1.1.tgz",
+            "https://github.com/NyaNyaMan/hangar-zero-modules/releases/download/twitter-media-v0.1.1/hz-twitter-media-0.1.1.tgz"
           ],
-          "sha256": "21018d44996ad4c07bd330abdf03b311471e06086c63fec776bc0fd63b327ef8",
-          "size_bytes": 208161
+          "sha256": "b285e156abf88c8fbfd9978092803226fcc8306ee08bbde0d36919c11382b791",
+          "size_bytes": 212319
+        }
+      }
+    },
+    {
+      "id": "video-download",
+      "name": "主流平台视频下载",
+      "description": "基于 yt-dlp + FFmpeg 下载主流视频平台（B 站 / YouTube 等）视频或提取音频，支持清晰度选择、MP4/MKV 封装、字幕嵌入与可选 Cookies。",
+      "version": "0.1.0",
+      "category": "media",
+      "network_scope": "cn",
+      "requires_runtimes": [
+        "yt-dlp",
+        "ffmpeg"
+      ],
+      "packages": {
+        "win-x64": {
+          "format": "tgz",
+          "mirrors": [
+            "https://registry.npmmirror.com/@nyanyaman/hz-video-fetch/-/hz-video-fetch-0.1.0.tgz",
+            "https://github.com/NyaNyaMan/hangar-zero-modules/releases/download/video-download-v0.1.0/hz-video-fetch-0.1.0.tgz"
+          ],
+          "sha256": "8ddc1451dfd82a1f99d1ea06ebba4fef0ded64c4a630798108b0bb9c49b1b520",
+          "size_bytes": 215885
         }
       }
     }
