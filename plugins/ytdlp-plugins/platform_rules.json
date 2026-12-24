@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-24T00:00:00Z",
+  "cn_direct_domains": [
+    "bilibili.com",
+    "b23.tv",
+    "douyin.com",
+    "v.douyin.com",
+    "iesdouyin.com",
+    "xiaohongshu.com",
+    "xhslink.com",
+    "weibo.com",
+    "weibo.cn",
+    "kuaishou.com",
+    "v.kuaishou.com",
+    "acfun.cn",
+    "ixigua.com"
+  ],
+  "platforms": [
+    {
+      "id": "bilibili",
+      "name": "Bilibili / B 站",
+      "scope": "cn",
+      "domains": ["bilibili.com", "b23.tv"]
+    },
+    {
+      "id": "douyin",
+      "name": "抖音",
+      "scope": "cn",
+      "domains": ["douyin.com", "v.douyin.com", "iesdouyin.com"]
+    },
+    {
+      "id": "xiaohongshu",
+      "name": "小红书",
+      "scope": "cn",
+      "domains": ["xiaohongshu.com", "xhslink.com"]
+    },
+    {
+      "id": "weibo",
+      "name": "微博",
+      "scope": "cn",
+      "domains": ["weibo.com", "weibo.cn"]
+    },
+    {
+      "id": "kuaishou",
+      "name": "快手",
+      "scope": "cn",
+      "domains": ["kuaishou.com", "v.kuaishou.com"]
+    },
+    {
+      "id": "acfun",
+      "name": "AcFun",
+      "scope": "cn",
+      "domains": ["acfun.cn"]
+    },
+    {
+      "id": "ixigua",
+      "name": "西瓜视频",
+      "scope": "cn",
+      "domains": ["ixigua.com"]
+    },
+    {
+      "id": "youtube",
+      "name": "YouTube",
+      "scope": "global",
+      "domains": ["youtube.com", "youtu.be", "music.youtube.com"]
+    },
+    {
+      "id": "twitter",
+      "name": "X / Twitter",
+      "scope": "global",
+      "domains": ["x.com", "twitter.com", "t.co"]
+    },
+    {
+      "id": "tiktok",
+      "name": "TikTok",
+      "scope": "global",
+      "domains": ["tiktok.com", "vm.tiktok.com", "vt.tiktok.com"]
+    },
+    {
+      "id": "instagram",
+      "name": "Instagram",
+      "scope": "global",
+      "domains": ["instagram.com", "instagr.am"]
+    },
+    {
+      "id": "twitch",
+      "name": "Twitch",
+      "scope": "global",
+      "domains": ["twitch.tv", "clips.twitch.tv"]
+    },
+    {
+      "id": "niconico",
+      "name": "Niconico",
+      "scope": "global",
+      "domains": ["nicovideo.jp", "nico.ms"]
+    }
+  ],
+  "error_hints": [
+    {
+      "pattern": "unsupported url",
+      "message": "当前链接所属平台暂不受支持，或该页面无公开直链"
+    },
+    {
+      "pattern": "fresh cookies",
+      "message": "目标平台触发风控，需要提供有效的 Cookies 文件（cookies.txt）后重试"
+    },
+    {
+      "pattern": "sign in to confirm",
+      "message": "目标平台要求登录校验，请在表单中填入 Netscape 格式 cookies.txt 后重试"
+    },
+    {
+      "pattern": "http error 412",
+      "message": "请求被平台风控拦截（HTTP 412），建议稍后重试或提供 cookies.txt"
+    },
+    {
+      "pattern": "http error 403",
+      "message": "访问被拒绝（HTTP 403），可能是防盗链、地区限制或需要更新插件/Cookies"
+    },
+    {
+      "pattern": "video unavailable",
+      "message": "该视频已下架、设为私密或受地区限制"
+    },
+    {
+      "pattern": "private video",
+      "message": "该视频为私密内容，需提供有权限账号的 cookies.txt"
+    },
+    {
+      "pattern": "requested format is not available",
+      "message": "所选清晰度或格式不可用，请切换为「最高画质」后重试"
+    }
+  ]
+}

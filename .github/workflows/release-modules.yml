@@ -18,6 +18,7 @@ on:
           - format-convert
           - media-codec
           - video-download
+          - ytdlp-plugins
       publish_npm:
         description: "Publish module .tgz and @nyanyaman/hz-registry to npm"
         required: true
@@ -63,9 +64,11 @@ jobs:
           Write-Host "Target module: $mod"
 
       - name: Run workspace unit tests
+        if: ${{ steps.target.outputs.module != 'ytdlp-plugins' }}
         run: cargo test --workspace
 
       - name: Build release binaries
+        if: ${{ steps.target.outputs.module != 'ytdlp-plugins' }}
         shell: pwsh
         run: |
           if ("${{ steps.target.outputs.module }}" -eq "all") {
@@ -87,8 +90,17 @@ jobs:
             Write-Warning "Neither NPM_TOKEN nor HANGAR_ZERO secret is set; skipping npm publish."
             exit 0
           }
-          $meta = Get-Content dist\release-meta.json -Raw | ConvertFrom-Json
-          foreach ($item in $meta) {
+          $meta = @()
+          if (Test-Path "dist\release-meta.json") {
+            $parsedMeta = Get-Content dist\release-meta.json -Raw | ConvertFrom-Json
+            if ($null -ne $parsedMeta) { $meta = @($parsedMeta) }
+          }
+          $pluginMeta = $null
+          if (Test-Path "dist\plugins-meta.json") {
+            $pluginMeta = Get-Content dist\plugins-meta.json -Raw | ConvertFrom-Json
+          }
+          $allItems = @($meta) + $(if ($pluginMeta) { @($pluginMeta) } else { @() })
+          foreach ($item in $allItems) {
             $alreadyPublished = $false
             try {
               $existing = Invoke-RestMethod -Uri "https://registry.npmjs.org/$($item.npmPkgName)/$($item.version)" -TimeoutSec 10
@@ -113,7 +125,7 @@ jobs:
           $regPath = "registry\registry.json"
           $regObj = [System.IO.File]::ReadAllText((Resolve-Path $regPath), $utf8NoBom) | ConvertFrom-Json
           $sumLines = @()
-          foreach ($item in $meta) {
+          foreach ($item in $allItems) {
             $tarballUrl = $null
             for ($attempt = 1; $attempt -le 36; $attempt++) {
               try {
@@ -138,11 +150,26 @@ jobs:
             $ghUrl = "https://github.com/${{ github.repository }}/releases/download/$($item.releaseTag)/$($item.filename)"
             Write-Host "[canonical] $($item.npmPkgName) size=$sizeBytes sha256=$sha256 url=$npmmirrorUrl"
 
-            foreach ($mod in $regObj.modules) {
-              if ($mod.id -eq $item.id) {
-                $mod.packages."win-x64".sha256 = $sha256
-                $mod.packages."win-x64".size_bytes = $sizeBytes
-                $mod.packages."win-x64".mirrors = @($npmmirrorUrl, $ghUrl)
+            if ($item.id -eq "ytdlp-plugins") {
+              $pluginsEntry = [pscustomobject]@{
+                package = $item.npmPkgName
+                version = $item.version
+                mirrors = @($npmmirrorUrl, $ghUrl)
+                sha256 = $sha256
+                size_bytes = $sizeBytes
+              }
+              if ($regObj.PSObject.Properties["ytdlp_plugins"]) {
+                $regObj.ytdlp_plugins = $pluginsEntry
+              } else {
+                $regObj | Add-Member -NotePropertyName "ytdlp_plugins" -NotePropertyValue $pluginsEntry
+              }
+            } else {
+              foreach ($mod in $regObj.modules) {
+                if ($mod.id -eq $item.id) {
+                  $mod.packages."win-x64".sha256 = $sha256
+                  $mod.packages."win-x64".size_bytes = $sizeBytes
+                  $mod.packages."win-x64".mirrors = @($npmmirrorUrl, $ghUrl)
+                }
               }
             }
             $sumLines += "$sha256  $($item.filename)"
@@ -161,7 +188,7 @@ jobs:
           Pop-Location
           if ($pubCode -ne 0) { exit $pubCode }
 
-          $toSync = @($meta | ForEach-Object { $_.npmPkgName }) + @($regPkg)
+          $toSync = @($allItems | ForEach-Object { $_.npmPkgName }) + @($regPkg)
           foreach ($pkg in $toSync) {
             Write-Host "Triggering npmmirror sync for $pkg ..."
             curl.exe -sS -f --max-time 15 -X PUT "https://registry-direct.npmmirror.com/$pkg/sync" *> $null
@@ -175,7 +202,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
         run: |
-          $meta = Get-Content dist\release-meta.json -Raw | ConvertFrom-Json
+          $meta = @()
+          if (Test-Path "dist\release-meta.json") {
+            $parsedMeta = Get-Content dist\release-meta.json -Raw | ConvertFrom-Json
+            if ($null -ne $parsedMeta) { $meta = @($parsedMeta) }
+          }
+          if (Test-Path "dist\plugins-meta.json") {
+            $pluginMeta = Get-Content dist\plugins-meta.json -Raw | ConvertFrom-Json
+            if ($pluginMeta) { $meta += $pluginMeta }
+          }
           foreach ($item in $meta) {
             $tag = $item.releaseTag
             $tgz = Join-Path "dist" $item.filename

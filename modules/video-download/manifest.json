@@ -1,8 +1,8 @@
 {
   "id": "video-download",
   "name": "主流平台视频下载",
-  "version": "0.1.1",
-  "description": "基于 yt-dlp + FFmpeg 下载主流视频平台（B 站 / YouTube 等）视频或提取音频，支持清晰度选择、MP4/MKV 封装、字幕嵌入与可选 Cookies。",
+  "version": "0.1.2",
+  "description": "基于 yt-dlp + FFmpeg 下载 B 站 / 抖音 / 小红书 / 快手 / 微博 / YouTube 等多平台视频或提取音频（支持分享文案自动提取、插件热更与 Deno JS 运行时）。",
   "category": "media",
   "network_scope": "cn",
   "requires_runtimes": ["yt-dlp", "ffmpeg"],
@@ -17,8 +17,8 @@
       "key": "url",
       "label": "视频链接",
       "type": "text",
-      "placeholder": "https://www.bilibili.com/video/BV...",
-      "description": "支持 B 站、YouTube 等主流平台视频链接，自动继承宿主代理设置",
+      "placeholder": "粘贴视频链接或包含链接的分享文案（B站/抖音/小红书/快手/微博/YouTube等）",
+      "description": "支持带口令与中文标点的分享文案自动提取链接，国内站点自动绕过自定义代理",
       "required": true
     },
     {

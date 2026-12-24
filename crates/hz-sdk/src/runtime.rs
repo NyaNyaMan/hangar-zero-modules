@@ -82,6 +82,14 @@ pub fn resolve_ytdlp() -> Option<PathBuf> {
     resolve_runtime("HANGAR_YTDLP_PATH", "APP_RUNTIME_YTDLP", binary)
 }
 
+pub fn resolve_deno() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let binary = "deno.exe";
+    #[cfg(not(windows))]
+    let binary = "deno";
+    resolve_runtime("APP_RUNTIME_DENO", "HANGAR_DENO_PATH", binary)
+}
+
 pub fn resolve_ffprobe(ffmpeg: &Path) -> Option<PathBuf> {
     #[cfg(windows)]
     let binary = "ffprobe.exe";

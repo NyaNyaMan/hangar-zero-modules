@@ -141,6 +141,104 @@ function buildUstarTar(entries) {
   return Buffer.concat(blocks);
 }
 
+function collectPluginEntries(pluginsRoot) {
+  const entries = [];
+  const rulesPath = path.join(pluginsRoot, "platform_rules.json");
+  if (fs.existsSync(rulesPath)) {
+    entries.push({
+      name: "package/platform_rules.json",
+      data: fs.readFileSync(rulesPath),
+      mode: 0o644,
+    });
+  }
+
+  const extractorDir = path.join(
+    pluginsRoot,
+    "hz_cn_fixes",
+    "yt_dlp_plugins",
+    "extractor",
+  );
+  if (fs.existsSync(extractorDir)) {
+    const pyFiles = fs
+      .readdirSync(extractorDir)
+      .filter((f) => f.endsWith(".py"))
+      .sort();
+    for (const pyFile of pyFiles) {
+      entries.push({
+        name: `package/hz_cn_fixes/yt_dlp_plugins/extractor/${pyFile}`,
+        data: fs.readFileSync(path.join(extractorDir, pyFile)),
+        mode: 0o644,
+      });
+    }
+  }
+  return entries;
+}
+
+function packYtdlpPlugins(opts) {
+  const pluginsRoot = path.join(REPO_ROOT, "plugins", "ytdlp-plugins");
+  const pkgJsonPath = path.join(pluginsRoot, "package.json");
+  if (!fs.existsSync(pkgJsonPath)) {
+    throw new Error(`Missing plugins package.json: ${pkgJsonPath}`);
+  }
+  const pkgJsonRaw = fs.readFileSync(pkgJsonPath);
+  const pkgJson = JSON.parse(pkgJsonRaw.toString("utf8"));
+  const { npmPkgName, filename, registryPkgName } = resolvePackageNames(
+    opts,
+    "ytdlp-plugins",
+    pkgJson.version,
+  );
+
+  const npmPkgObj = {
+    ...pkgJson,
+    name: npmPkgName,
+    publishConfig: { access: "public" },
+  };
+  const npmPkgRaw = Buffer.from(JSON.stringify(npmPkgObj, null, 2) + "\n", "utf8");
+
+  const entries = [
+    { name: "package/package.json", data: npmPkgRaw, mode: 0o644 },
+    ...collectPluginEntries(pluginsRoot),
+  ];
+
+  const tarBuf = buildUstarTar(entries);
+  const tgzBuf = zlib.gzipSync(tarBuf, { level: 9 });
+
+  fs.mkdirSync(opts.out, { recursive: true });
+  const outPath = path.join(opts.out, filename);
+  fs.writeFileSync(outPath, tgzBuf);
+
+  const sha256 = crypto.createHash("sha256").update(tgzBuf).digest("hex");
+  const sizeBytes = tgzBuf.length;
+  const releaseTag = `ytdlp-plugins-v${pkgJson.version}`;
+  const mirrors = [
+    `https://registry.npmmirror.com/${npmPkgName}/-/${filename}`,
+    `https://github.com/${opts.repo}/releases/download/${releaseTag}/${filename}`,
+  ];
+
+  console.log(
+    `[packed-plugins] ${npmPkgName} -> ${filename} (${sizeBytes} bytes, sha256=${sha256.slice(0, 12)}...)`,
+  );
+
+  return {
+    id: "ytdlp-plugins",
+    version: pkgJson.version,
+    releaseTag,
+    npmPkgName,
+    registryPkgName,
+    filename,
+    outPath,
+    sha256,
+    sizeBytes,
+    registryPluginsEntry: {
+      package: npmPkgName,
+      version: pkgJson.version,
+      mirrors,
+      sha256,
+      size_bytes: sizeBytes,
+    },
+  };
+}
+
 function packSingleModule(moduleId, opts) {
   const modDir = path.join(REPO_ROOT, "modules", moduleId);
   const manifestPath = path.join(modDir, "manifest.json");
@@ -187,10 +285,19 @@ function packSingleModule(moduleId, opts) {
   };
   const npmPkgRaw = Buffer.from(JSON.stringify(npmPkgJson, null, 2) + "\n", "utf8");
 
+  const extraEntries = [];
+  if (moduleId === "video-download") {
+    const pluginsRoot = path.join(REPO_ROOT, "plugins", "ytdlp-plugins");
+    if (fs.existsSync(pluginsRoot)) {
+      extraEntries.push(...collectPluginEntries(pluginsRoot));
+    }
+  }
+
   const tarBuf = buildUstarTar([
     { name: "package/package.json", data: npmPkgRaw, mode: 0o644 },
     { name: "package/manifest.json", data: manifestRaw, mode: 0o644 },
     { name: `package/${winEntry.command}`, data: exeRaw, mode: 0o755 },
+    ...extraEntries,
   ]);
   const tgzBuf = zlib.gzipSync(tarBuf, { level: 9 });
 
@@ -241,7 +348,7 @@ function packSingleModule(moduleId, opts) {
   };
 }
 
-function updateRegistry(packedItems, opts) {
+function updateRegistry(packedItems, packedPlugins, opts) {
   const regPath = path.join(REPO_ROOT, "registry", "registry.json");
   const existing = fs.existsSync(regPath)
     ? JSON.parse(fs.readFileSync(regPath, "utf8"))
@@ -257,6 +364,9 @@ function updateRegistry(packedItems, opts) {
 
   existing.schema_version = 1;
   existing.updated_at = new Date().toISOString();
+  if (packedPlugins) {
+    existing.ytdlp_plugins = packedPlugins.registryPluginsEntry;
+  }
   existing.modules = Array.from(moduleMap.values()).sort((a, b) =>
     a.id.localeCompare(b.id),
   );
@@ -266,6 +376,7 @@ function updateRegistry(packedItems, opts) {
 
   const regPkgName =
     packedItems[0]?.registryPkgName ??
+    packedPlugins?.registryPkgName ??
     resolvePackageNames(opts, "registry", "0.1.0").registryPkgName;
 
   const regPkgPath = path.join(REPO_ROOT, "registry", "package.json");
@@ -280,19 +391,29 @@ function updateRegistry(packedItems, opts) {
 
 function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const targets =
+  const rawTargets =
     opts.module === "all"
-      ? AVAILABLE_MODULES
+      ? [...AVAILABLE_MODULES]
       : opts.module
           .split(",")
           .map((s) => s.trim())
           .filter(Boolean);
 
-  const packed = targets.map((id) => packSingleModule(id, opts));
+  const shouldPackPlugins =
+    opts.module === "all" ||
+    rawTargets.includes("ytdlp-plugins") ||
+    rawTargets.includes("video-download");
+  const moduleTargets = rawTargets.filter((id) => id !== "ytdlp-plugins");
 
+  const packed = moduleTargets.map((id) => packSingleModule(id, opts));
+  const packedPlugins = shouldPackPlugins ? packYtdlpPlugins(opts) : null;
+
+  fs.mkdirSync(opts.out, { recursive: true });
+
+  const allSums = [...packed, ...(packedPlugins ? [packedPlugins] : [])];
   const sumsPath = path.join(opts.out, "SHA256SUMS.txt");
   const sumsContent =
-    packed.map((p) => `${p.sha256}  ${p.filename}`).join("\n") + "\n";
+    allSums.map((p) => `${p.sha256}  ${p.filename}`).join("\n") + "\n";
   fs.writeFileSync(sumsPath, sumsContent, "utf8");
 
   const manifestOutPath = path.join(opts.out, "release-meta.json");
@@ -311,9 +432,31 @@ function main() {
     ) + "\n",
     "utf8",
   );
+
+  const pluginsMetaPath = path.join(opts.out, "plugins-meta.json");
+  if (packedPlugins) {
+    fs.writeFileSync(
+      pluginsMetaPath,
+      JSON.stringify(
+        {
+          id: packedPlugins.id,
+          version: packedPlugins.version,
+          releaseTag: packedPlugins.releaseTag,
+          filename: packedPlugins.filename,
+          npmPkgName: packedPlugins.npmPkgName,
+        },
+        null,
+        2,
+      ) + "\n",
+      "utf8",
+    );
+  } else if (fs.existsSync(pluginsMetaPath)) {
+    fs.unlinkSync(pluginsMetaPath);
+  }
+
   console.log(`[checksums] wrote ${sumsPath}`);
 
-  updateRegistry(packed, opts);
+  updateRegistry(packed, packedPlugins, opts);
 }
 
 main();

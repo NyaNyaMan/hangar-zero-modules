@@ -5,13 +5,14 @@ use std::path::PathBuf;
 
 use hz_sdk::{
     default_downloads_dir, emit_done, emit_error, emit_log, emit_progress, extract_url,
-    load_params, proxy_summary, resolve_ffmpeg, resolve_ytdlp, TempDirGuard,
+    load_params, proxy_summary, resolve_deno, resolve_ffmpeg, resolve_ytdlp, TempDirGuard,
 };
 use serde::Deserialize;
 
 use crate::downloader::{
-    cleanup_part_files, detect_unsupported_platform, move_staging_outputs, run_ytdlp_download,
-    Container, Quality,
+    cleanup_part_files, detect_plugin_dir, detect_unsupported_platform, extract_url_host,
+    has_active_proxy_env, identify_platform, is_cn_direct_url, load_platform_rules,
+    move_staging_outputs, run_ytdlp_download, Container, Quality,
 };
 
 #[derive(Debug, Deserialize)]
@@ -92,6 +93,17 @@ fn run() -> Result<(), (String, String)> {
         )
     })?;
     let ffmpeg = resolve_ffmpeg();
+    let deno_path = resolve_deno();
+    let rules = load_platform_rules();
+    let plugin_dir = detect_plugin_dir();
+
+    if let Some(info) = identify_platform(url, &rules) {
+        emit_log("info", &format!("识别平台: {} ({})", info.name, info.scope));
+    }
+
+    let is_cn_direct = is_cn_direct_url(url, &rules);
+    let active_proxy = has_active_proxy_env();
+    let bypass_proxy = is_cn_direct && active_proxy.is_some();
 
     let output_dir = if !params.output_dir.trim().is_empty() {
         PathBuf::from(params.output_dir.trim())
@@ -106,7 +118,29 @@ fn run() -> Result<(), (String, String)> {
     let staging = TempDirGuard::new("video-download")
         .map_err(|e| ("IO_ERROR".to_string(), e))?;
 
-    emit_log("info", &format!("代理环境: {}", proxy_summary()));
+    if bypass_proxy {
+        let host = extract_url_host(url).unwrap_or_else(|| "cn-host".to_string());
+        emit_log(
+            "info",
+            &format!(
+                "检测到国内直连域名 ({host})，已自动绕过代理（原代理: {}）",
+                active_proxy.as_deref().unwrap_or("-")
+            ),
+        );
+    } else {
+        emit_log("info", &format!("代理环境: {}", proxy_summary()));
+    }
+
+    if let Some(ref pdir) = plugin_dir {
+        emit_log("info", &format!("已加载 yt-dlp 插件目录: {}", pdir.display()));
+    } else {
+        emit_log("info", "未检测到外部 yt-dlp 插件目录，回退原生提取器");
+    }
+
+    if let Some(ref deno) = deno_path {
+        emit_log("info", &format!("已附加 Deno JS 运行时: {}", deno.display()));
+    }
+
     if let Some(ref c) = cookies_path {
         emit_log("info", &format!("已启用 Cookies 文件: {}", c.display()));
     }
@@ -122,6 +156,10 @@ fn run() -> Result<(), (String, String)> {
     let dl_res = run_ytdlp_download(
         &ytdlp,
         ffmpeg.as_deref(),
+        plugin_dir.as_deref(),
+        deno_path.as_deref(),
+        bypass_proxy,
+        &rules,
         url,
         quality,
         container,

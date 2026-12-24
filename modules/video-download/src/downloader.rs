@@ -6,6 +6,179 @@ use std::process::Stdio;
 use std::thread;
 
 use hz_sdk::{emit_log, new_ytdlp_command, unique_output_path};
+use serde::Deserialize;
+
+const EMBEDDED_PLATFORM_RULES: &str =
+    include_str!("../../../plugins/ytdlp-plugins/platform_rules.json");
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PlatformInfo {
+    #[allow(dead_code)]
+    pub id: String,
+    pub name: String,
+    pub scope: String,
+    pub domains: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ErrorHintRule {
+    pub pattern: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PlatformRules {
+    #[serde(default)]
+    pub cn_direct_domains: Vec<String>,
+    #[serde(default)]
+    pub platforms: Vec<PlatformInfo>,
+    #[serde(default)]
+    pub error_hints: Vec<ErrorHintRule>,
+}
+
+fn candidate_plugin_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    for env_key in ["HANGAR_YTDLP_PLUGINS_DIR", "APP_YTDLP_PLUGINS_DIR"] {
+        if let Ok(val) = std::env::var(env_key) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                roots.push(PathBuf::from(trimmed));
+            }
+        }
+    }
+    #[cfg(windows)]
+    if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
+        let base = PathBuf::from(local_app_data).join("HangarZero");
+        roots.push(base.join("ytdlp-plugins"));
+        roots.push(base.join("plugins").join("ytdlp-plugins"));
+    }
+    if let Ok(mod_dir) = std::env::var("HANGAR_MODULE_DIR") {
+        let trimmed = mod_dir.trim();
+        if !trimmed.is_empty() {
+            roots.push(PathBuf::from(trimmed));
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            roots.push(parent.to_path_buf());
+        }
+    }
+    roots
+}
+
+fn resolve_valid_plugin_dir(candidate: &Path) -> Option<PathBuf> {
+    if !candidate.is_dir() {
+        return None;
+    }
+    // Standard layout: `<root>/hz_cn_fixes/yt_dlp_plugins/extractor/*.py` -> pass `<root>`.
+    if candidate
+        .join("hz_cn_fixes")
+        .join("yt_dlp_plugins")
+        .join("extractor")
+        .is_dir()
+    {
+        return Some(candidate.to_path_buf());
+    }
+    // Caller pointed straight at `<pkg>` containing `yt_dlp_plugins/extractor` -> pass parent.
+    if candidate.join("yt_dlp_plugins").join("extractor").is_dir() {
+        return candidate.parent().map(Path::to_path_buf);
+    }
+    if let Ok(entries) = fs::read_dir(candidate) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() && p.join("yt_dlp_plugins").join("extractor").is_dir() {
+                return Some(candidate.to_path_buf());
+            }
+        }
+    }
+    None
+}
+
+pub fn detect_plugin_dir() -> Option<PathBuf> {
+    for root in candidate_plugin_roots() {
+        if let Some(valid) = resolve_valid_plugin_dir(&root) {
+            return Some(valid);
+        }
+    }
+    None
+}
+
+pub fn load_platform_rules() -> PlatformRules {
+    for root in candidate_plugin_roots() {
+        let candidate = root.join("platform_rules.json");
+        if candidate.is_file() {
+            if let Ok(raw) = fs::read_to_string(&candidate) {
+                if let Ok(parsed) = serde_json::from_str::<PlatformRules>(&raw) {
+                    return parsed;
+                }
+            }
+        }
+    }
+    serde_json::from_str(EMBEDDED_PLATFORM_RULES).unwrap_or(PlatformRules {
+        cn_direct_domains: Vec::new(),
+        platforms: Vec::new(),
+        error_hints: Vec::new(),
+    })
+}
+
+pub fn extract_url_host(url: &str) -> Option<String> {
+    let after_scheme = url.split_once("://")?.1;
+    let authority = after_scheme.split(['/', '?', '#']).next()?;
+    let host_port = authority.rsplit('@').next().unwrap_or(authority);
+    let host = host_port
+        .split(':')
+        .next()
+        .unwrap_or(host_port)
+        .trim()
+        .to_ascii_lowercase();
+    if host.is_empty() {
+        None
+    } else {
+        Some(host)
+    }
+}
+
+fn host_matches_domain(host: &str, domain: &str) -> bool {
+    let d = domain.trim().trim_start_matches('.').to_ascii_lowercase();
+    host == d || host.ends_with(&format!(".{d}"))
+}
+
+pub fn is_cn_direct_url(url: &str, rules: &PlatformRules) -> bool {
+    let Some(host) = extract_url_host(url) else {
+        return false;
+    };
+    rules
+        .cn_direct_domains
+        .iter()
+        .any(|d| host_matches_domain(&host, d))
+}
+
+pub fn identify_platform<'a>(url: &str, rules: &'a PlatformRules) -> Option<&'a PlatformInfo> {
+    let host = extract_url_host(url)?;
+    rules
+        .platforms
+        .iter()
+        .find(|p| p.domains.iter().any(|d| host_matches_domain(&host, d)))
+}
+
+pub fn has_active_proxy_env() -> Option<String> {
+    for key in [
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "ALL_PROXY",
+        "https_proxy",
+        "http_proxy",
+        "all_proxy",
+    ] {
+        if let Ok(val) = std::env::var(key) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                return Some(format!("{key}={trimmed}"));
+            }
+        }
+    }
+    None
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quality {
@@ -63,6 +236,7 @@ pub struct ProgressSnapshot {
     pub eta: String,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn build_ytdlp_args(
     url: &str,
     quality: Quality,
@@ -70,6 +244,9 @@ pub fn build_ytdlp_args(
     download_subtitles: bool,
     cookies_file: Option<&Path>,
     ffmpeg: Option<&Path>,
+    plugin_dir: Option<&Path>,
+    deno_path: Option<&Path>,
+    bypass_proxy: bool,
     staging_dir: &Path,
 ) -> Vec<OsString> {
     let mut args: Vec<OsString> = Vec::new();
@@ -83,6 +260,18 @@ pub fn build_ytdlp_args(
         args.push(a.into());
     }
 
+    if let Some(dir) = plugin_dir {
+        args.push("--plugin-dirs".into());
+        args.push(dir.as_os_str().to_os_string());
+    }
+    if let Some(deno) = deno_path {
+        args.push("--js-runtimes".into());
+        args.push(format!("deno:{}", deno.display()).into());
+    }
+    if bypass_proxy {
+        args.push("--proxy".into());
+        args.push("".into());
+    }
     if let Some(ff_dir) = ffmpeg.and_then(|p| p.parent()) {
         args.push("--ffmpeg-location".into());
         args.push(ff_dir.as_os_str().to_os_string());
@@ -330,23 +519,23 @@ pub fn format_ytdlp_failure(
     exit_code: Option<i32>,
     stderr_lines: &[String],
     stdout_lines: &[String],
+    rules: &PlatformRules,
 ) -> String {
     let code = exit_code
         .map(|c| c.to_string())
         .unwrap_or_else(|| "unknown".to_string());
     let detail = summarize_ytdlp_error(stderr_lines, stdout_lines);
-    let is_unsupported_url = stderr_lines
-        .iter()
-        .any(|l| l.to_ascii_lowercase().contains("unsupported url"))
-        || detail.to_ascii_lowercase().contains("unsupported url");
+    let combined_lower = format!("{}\n{detail}", stderr_lines.join("\n")).to_ascii_lowercase();
 
-    if is_unsupported_url {
+    if let Some(hint) = rules
+        .error_hints
+        .iter()
+        .find(|h| !h.pattern.trim().is_empty() && combined_lower.contains(&h.pattern.to_ascii_lowercase()))
+    {
         if detail.is_empty() {
-            format!("当前链接所属平台暂不受支持，或该页面无公开直链（yt-dlp exit {code}）")
+            format!("{}（yt-dlp exit {code}）", hint.message)
         } else {
-            format!(
-                "当前链接所属平台暂不受支持，或该页面无公开直链（yt-dlp exit {code}: {detail}）"
-            )
+            format!("{}（yt-dlp exit {code}: {detail}）", hint.message)
         }
     } else if detail.is_empty() {
         format!("yt-dlp 下载失败（exit {code}）")
@@ -359,6 +548,10 @@ pub fn format_ytdlp_failure(
 pub fn run_ytdlp_download<F>(
     ytdlp: &Path,
     ffmpeg: Option<&Path>,
+    plugin_dir: Option<&Path>,
+    deno_path: Option<&Path>,
+    bypass_proxy: bool,
+    rules: &PlatformRules,
     url: &str,
     quality: Quality,
     container: Container,
@@ -377,10 +570,25 @@ where
         download_subtitles,
         cookies_file,
         ffmpeg,
+        plugin_dir,
+        deno_path,
+        bypass_proxy,
         staging_dir,
     );
 
     let mut cmd = new_ytdlp_command(ytdlp);
+    if bypass_proxy {
+        for key in [
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+        ] {
+            cmd.env_remove(key);
+        }
+    }
     cmd.args(&args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -446,6 +654,7 @@ where
             status.code(),
             &stderr_lines,
             &stdout_tail,
+            rules,
         ));
     }
 
@@ -472,12 +681,20 @@ mod tests {
             true,
             Some(Path::new("C:\\cookies.txt")),
             Some(Path::new("C:\\bin\\ffmpeg.exe")),
+            Some(Path::new("C:\\plugins")),
+            Some(Path::new("C:\\bin\\deno.exe")),
+            true,
             Path::new("C:\\tmp"),
         ));
         assert!(v_args
             .windows(2)
             .any(|w| w == ["--merge-output-format", "mkv"]));
         assert!(v_args.iter().any(|a| a == "--no-playlist"));
+        assert!(v_args.windows(2).any(|w| w == ["--plugin-dirs", "C:\\plugins"]));
+        assert!(v_args
+            .windows(2)
+            .any(|w| w == ["--js-runtimes", "deno:C:\\bin\\deno.exe"]));
+        assert!(v_args.windows(2).any(|w| w == ["--proxy", ""]));
         assert!(v_args.iter().any(|a| a.contains("height<=1080")));
         assert!(v_args.iter().any(|a| a == "--embed-subs"));
         assert!(v_args
@@ -493,10 +710,38 @@ mod tests {
             true, // ignored for audio-only
             None,
             None,
+            None,
+            None,
+            false,
             Path::new("C:\\tmp"),
         ));
         assert!(a_args.windows(2).any(|w| w == ["--audio-format", "mp3"]));
         assert!(!a_args.iter().any(|a| a == "--embed-subs"));
+        assert!(!a_args.iter().any(|a| a == "--plugin-dirs"));
+        assert!(!a_args.iter().any(|a| a == "--js-runtimes"));
+        assert!(!a_args.iter().any(|a| a == "--proxy"));
+    }
+
+    #[test]
+    fn platform_rules_identify_cn_direct_and_global_domains() {
+        let rules: PlatformRules =
+            serde_json::from_str(EMBEDDED_PLATFORM_RULES).expect("valid embedded rules");
+        assert!(is_cn_direct_url("https://v.douyin.com/iRNBhojb/", &rules));
+        assert!(is_cn_direct_url("http://xhslink.com/a/AbCdEf", &rules));
+        assert!(is_cn_direct_url("https://b23.tv/AbCdEf1", &rules));
+        assert!(is_cn_direct_url("https://v.kuaishou.com/xyz123", &rules));
+        assert!(!is_cn_direct_url("https://www.youtube.com/watch?v=abc", &rules));
+
+        assert_eq!(
+            identify_platform("https://v.douyin.com/iRNBhojb/", &rules)
+                .map(|p| p.name.as_str()),
+            Some("抖音")
+        );
+        assert_eq!(
+            identify_platform("https://www.youtube.com/watch?v=abc", &rules)
+                .map(|p| p.scope.as_str()),
+            Some("global")
+        );
     }
 
     #[test]
@@ -583,9 +828,15 @@ mod tests {
 
     #[test]
     fn format_ytdlp_failure_translates_unsupported_url() {
+        let rules: PlatformRules =
+            serde_json::from_str(EMBEDDED_PLATFORM_RULES).expect("valid embedded rules");
         let stderr = vec!["ERROR: Unsupported URL: https://example.com/private".to_string()];
-        let msg = format_ytdlp_failure(Some(1), &stderr, &[]);
+        let msg = format_ytdlp_failure(Some(1), &stderr, &[], &rules);
         assert!(msg.starts_with("当前链接所属平台暂不受支持，或该页面无公开直链"));
         assert!(msg.contains("Unsupported URL: https://example.com/private"));
+
+        let cookie_err = vec!["ERROR: [Douyin] Fresh cookies (not necessarily logged in) are needed".to_string()];
+        let cookie_msg = format_ytdlp_failure(Some(1), &cookie_err, &[], &rules);
+        assert!(cookie_msg.contains("Cookies"));
     }
 }

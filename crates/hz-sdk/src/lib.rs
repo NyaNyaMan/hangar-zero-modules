@@ -7,8 +7,8 @@ pub use params::load_params;
 pub use protocol::{emit_done, emit_error, emit_log, emit_progress, emit_result};
 pub use runtime::{
     default_downloads_dir, extract_url, format_bytes, new_hidden_command, new_ytdlp_command,
-    parse_ffmpeg_progress_us, probe_duration_secs, proxy_summary, resolve_ffmpeg, resolve_ffprobe,
-    resolve_ytdlp, unique_output_path,
+    parse_ffmpeg_progress_us, probe_duration_secs, proxy_summary, resolve_deno, resolve_ffmpeg,
+    resolve_ffprobe, resolve_ytdlp, unique_output_path,
 };
 pub use temp::TempDirGuard;
 
@@ -149,6 +149,22 @@ mod tests {
         );
         assert_eq!(extract_url("这里没有链接"), None);
         assert_eq!(extract_url("https://"), None);
+        assert_eq!(
+            extract_url("6.41 复制打开抖音，看看【某某作品】 https://v.douyin.com/iRNBhojb/ 复制此链接"),
+            Some("https://v.douyin.com/iRNBhojb/".to_string())
+        );
+        assert_eq!(
+            extract_url("74 笔记标题好物分享 http://xhslink.com/a/AbCdEf，复制本条信息打开小红书"),
+            Some("http://xhslink.com/a/AbCdEf".to_string())
+        );
+        assert_eq!(
+            extract_url("快手好视频https://v.kuaishou.com/xyz123！快来围观"),
+            Some("https://v.kuaishou.com/xyz123".to_string())
+        );
+        assert_eq!(
+            extract_url("微博分享【热搜】https://weibo.com/1234567/AbCdEfG）"),
+            Some("https://weibo.com/1234567/AbCdEfG".to_string())
+        );
     }
 
     #[test]
