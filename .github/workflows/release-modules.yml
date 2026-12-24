@@ -86,10 +86,22 @@ jobs:
           }
           $meta = Get-Content dist\release-meta.json -Raw | ConvertFrom-Json
           foreach ($item in $meta) {
-            $tgz = Join-Path "dist" $item.filename
-            Write-Host "Publishing $($item.npmPkgName)@$($item.version) from $tgz ..."
-            npm publish $tgz --access public
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $alreadyPublished = $false
+            try {
+              $existing = Invoke-RestMethod -Uri "https://registry.npmjs.org/$($item.npmPkgName)/$($item.version)" -TimeoutSec 10
+              if ($existing.dist.tarball) { $alreadyPublished = $true }
+            } catch {}
+
+            if ($alreadyPublished) {
+              Write-Host "$($item.npmPkgName)@$($item.version) is already published on npm; skipping publish."
+            } else {
+              $tgz = Join-Path "dist" $item.filename
+              Write-Host "Publishing $($item.npmPkgName)@$($item.version) from $tgz ..."
+              npm publish $tgz --access public
+              if ($LASTEXITCODE -ne 0) {
+                throw "npm publish failed for $($item.npmPkgName)@$($item.version) (exit $LASTEXITCODE)"
+              }
+            }
           }
 
           # Re-fetch the canonical tarball stored by npm so SHA-256, size_bytes,
@@ -100,7 +112,7 @@ jobs:
           $sumLines = @()
           foreach ($item in $meta) {
             $tarballUrl = $null
-            for ($attempt = 1; $attempt -le 6; $attempt++) {
+            for ($attempt = 1; $attempt -le 36; $attempt++) {
               try {
                 $pkgMeta = Invoke-RestMethod -Uri "https://registry.npmjs.org/$($item.npmPkgName)/$($item.version)" -TimeoutSec 15
                 if ($pkgMeta.dist.tarball) {
@@ -108,12 +120,12 @@ jobs:
                   break
                 }
               } catch {
-                Write-Host "Waiting for npm metadata ($($item.npmPkgName)) attempt $attempt/6 ..."
+                Write-Host "Waiting for npm async processing ($($item.npmPkgName)@$($item.version)) attempt $attempt/36 ..."
               }
-              Start-Sleep -Seconds 3
+              Start-Sleep -Seconds 5
             }
             if (-not $tarballUrl) {
-              throw "Failed to fetch dist.tarball for $($item.npmPkgName)@$($item.version)"
+              throw "Failed to fetch dist.tarball for $($item.npmPkgName)@$($item.version) after 3 minutes"
             }
             $canonicalPath = Join-Path "dist" $item.filename
             Invoke-WebRequest -Uri $tarballUrl -OutFile $canonicalPath -TimeoutSec 60
