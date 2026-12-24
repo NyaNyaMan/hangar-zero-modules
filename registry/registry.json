@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-24T11:51:04.858Z",
+  "updated_at": "2026-12-24T13:37:27.355Z",
   "github_mirror_prefixes": [
     "https://gh-proxy.com/",
     "https://hk.gh-proxy.com/",
@@ -143,8 +143,8 @@
     {
       "id": "video-download",
       "name": "主流平台视频下载",
-      "description": "基于 yt-dlp + FFmpeg 下载主流视频平台（B 站 / YouTube 等）视频或提取音频，支持清晰度选择、MP4/MKV 封装、字幕嵌入与可选 Cookies。",
-      "version": "0.1.1",
+      "description": "基于 yt-dlp + FFmpeg 下载 B 站 / 抖音 / 小红书 / 快手 / 微博 / YouTube 等多平台视频或提取音频（支持分享文案自动提取、插件热更与 Deno JS 运行时）。",
+      "version": "0.1.2",
       "category": "media",
       "network_scope": "cn",
       "requires_runtimes": [
@@ -155,13 +155,23 @@
         "win-x64": {
           "format": "tgz",
           "mirrors": [
-            "https://registry.npmmirror.com/@nyanyaman/hz-video-fetch/-/hz-video-fetch-0.1.1.tgz",
-            "https://github.com/NyaNyaMan/hangar-zero-modules/releases/download/video-download-v0.1.1/hz-video-fetch-0.1.1.tgz"
+            "https://registry.npmmirror.com/@nyanyaman/hz-video-fetch/-/hz-video-fetch-0.1.2.tgz",
+            "https://github.com/NyaNyaMan/hangar-zero-modules/releases/download/video-download-v0.1.2/hz-video-fetch-0.1.2.tgz"
           ],
-          "sha256": "671daf1fdbfb595fd9b59eafc8dd8c1194d3b9b805b4c01da960c223273a7901",
-          "size_bytes": 217718
+          "sha256": "a10c4810b4eef5b25a99150f9f725aa8c4a20df73992e469b32e138e32826d34",
+          "size_bytes": 235647
         }
       }
     }
-  ]
+  ],
+  "ytdlp_plugins": {
+    "package": "@nyanyaman/hz-ytdlp-plugins",
+    "version": "0.1.0",
+    "mirrors": [
+      "https://registry.npmmirror.com/@nyanyaman/hz-ytdlp-plugins/-/hz-ytdlp-plugins-0.1.0.tgz",
+      "https://github.com/NyaNyaMan/hangar-zero-modules/releases/download/ytdlp-plugins-v0.1.0/hz-ytdlp-plugins-0.1.0.tgz"
+    ],
+    "sha256": "dd45e0ba3dad587c77696bd3bc640c8ec27fbc194e16f882dd7785488f3da0bd",
+    "size_bytes": 4911
+  }
 }
