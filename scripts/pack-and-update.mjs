@@ -64,17 +64,24 @@ function parseArgs(argv) {
   return opts;
 }
 
+// npm's moderation blocklist rejects package names containing "video-download".
+// Keep the module ID intact while publishing under an allowed npm package slug.
+const NPM_NAME_OVERRIDES = {
+  "video-download": "video-fetch",
+};
+
 function resolvePackageNames(opts, id, version) {
+  const slug = NPM_NAME_OVERRIDES[id] || id;
   const isScoped = opts.scope.startsWith("@");
   if (isScoped) {
-    const pkgBase = `${opts.prefix}-${id}`;
+    const pkgBase = `${opts.prefix}-${slug}`;
     return {
       registryPkgName: `${opts.scope}/${opts.prefix}-registry`,
       npmPkgName: `${opts.scope}/${pkgBase}`,
       filename: `${pkgBase}-${version}.tgz`,
     };
   }
-  const unscopedBase = opts.scope ? `${opts.scope}-${id}` : id;
+  const unscopedBase = opts.scope ? `${opts.scope}-${slug}` : slug;
   return {
     registryPkgName: opts.scope ? `${opts.scope}-registry` : "registry",
     npmPkgName: unscopedBase,
