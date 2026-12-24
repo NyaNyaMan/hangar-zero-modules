@@ -1,0 +1,123 @@
+name: Release Modules
+
+on:
+  push:
+    tags:
+      - "*-v*"
+  workflow_dispatch:
+    inputs:
+      module:
+        description: "Module ID to build and release (or 'all')"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - text-encoding
+          - twitter-media
+      publish_npm:
+        description: "Publish module .tgz and @nyanyaman/hz-registry to npm"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      NPM_SCOPE: ${{ vars.NPM_SCOPE || '@nyanyaman' }}
+      NPM_PKG_PREFIX: ${{ vars.NPM_PKG_PREFIX || 'hz' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Determine target module
+        id: target
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $mod = "${{ inputs.module }}"
+          } else {
+            $tag = "${{ github.ref_name }}"
+            $mod = ($tag -split "-v")[0]
+          }
+          Write-Output "module=$mod" >> $env:GITHUB_OUTPUT
+          Write-Host "Target module: $mod"
+
+      - name: Run workspace unit tests
+        run: cargo test --workspace
+
+      - name: Build release binaries
+        shell: pwsh
+        run: |
+          if ("${{ steps.target.outputs.module }}" -eq "all") {
+            cargo build --release --workspace
+          } else {
+            cargo build --release -p "${{ steps.target.outputs.module }}"
+          }
+
+      - name: Pack .tgz modules and update registry.json
+        run: node scripts/pack-and-update.mjs --module "${{ steps.target.outputs.module }}" --scope "${{ env.NPM_SCOPE }}" --prefix "${{ env.NPM_PKG_PREFIX }}" --repo "${{ github.repository }}"
+
+      - name: Publish module packages and registry index to npm
+        if: ${{ secrets.NPM_TOKEN != '' && (github.event_name == 'push' || inputs.publish_npm == true) }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        shell: pwsh
+        run: |
+          Get-ChildItem dist\*.tgz | ForEach-Object {
+            Write-Host "Publishing $($_.FullName) ..."
+            npm publish $_.FullName --access public
+          }
+          Push-Location registry
+          npm version patch --no-git-tag-version
+          npm publish --access public
+          Pop-Location
+
+      - name: Create or update GitHub Releases for fallback URLs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $meta = Get-Content dist\release-meta.json -Raw | ConvertFrom-Json
+          foreach ($item in $meta) {
+            $tag = $item.releaseTag
+            $tgz = Join-Path "dist" $item.filename
+            $sums = "dist\SHA256SUMS.txt"
+            Write-Host "Uploading release assets for $tag ..."
+            gh release view $tag *> $null
+            if ($LASTEXITCODE -ne 0) {
+              gh release create $tag $tgz $sums --title "$($item.id) v$($item.version)" --notes "Automated release for $($item.npmPkgName)@$($item.version)"
+            } else {
+              gh release upload $tag $tgz $sums --clobber
+            }
+          }
+
+      - name: Commit updated registry.json back to main
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add registry/registry.json registry/package.json
+          git diff --staged --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "chore(registry): update index for ${{ steps.target.outputs.module }} [skip ci]"
+            git push
+          } else {
+            Write-Host "No registry changes to commit."
+          }

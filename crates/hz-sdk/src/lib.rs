@@ -1,0 +1,96 @@
+pub mod params;
+pub mod protocol;
+pub mod runtime;
+pub mod temp;
+
+pub use params::load_params;
+pub use protocol::{emit_done, emit_error, emit_log, emit_progress, emit_result};
+pub use runtime::{new_hidden_command, proxy_summary, resolve_ffmpeg, resolve_ytdlp};
+pub use temp::TempDirGuard;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde::Deserialize;
+    use std::fs;
+
+    #[derive(Debug, Deserialize, PartialEq)]
+    struct SampleParams {
+        name: String,
+        count: u32,
+    }
+
+    #[test]
+    fn params_loader_prioritizes_cli_over_env() {
+        let args = vec![
+            "--params-json".to_string(),
+            r#"{"name":"cli","count":7}"#.to_string(),
+        ];
+        let parsed: SampleParams = params::load_params_from_args_and_env(&args, |key| {
+            if key == "HANGAR_PARAMS_JSON" {
+                Some(r#"{"name":"env","count":1}"#.to_string())
+            } else {
+                None
+            }
+        })
+        .expect("parse cli params");
+        assert_eq!(
+            parsed,
+            SampleParams {
+                name: "cli".to_string(),
+                count: 7,
+            }
+        );
+    }
+
+    #[test]
+    fn params_loader_reads_hangar_params_file() {
+        let tmp = TempDirGuard::new("sdk-params").expect("tempdir");
+        let file_path = tmp.path().join("params.json");
+        fs::write(&file_path, r#"{"name":"file","count":42}"#).expect("write");
+
+        let parsed: SampleParams = params::load_params_from_args_and_env(&[], |key| {
+            if key == "HANGAR_PARAMS_FILE" {
+                Some(file_path.to_string_lossy().to_string())
+            } else {
+                None
+            }
+        })
+        .expect("parse file params");
+        assert_eq!(
+            parsed,
+            SampleParams {
+                name: "file".to_string(),
+                count: 42,
+            }
+        );
+    }
+
+    #[test]
+    fn protocol_formats_match_plugin_spec_v1() {
+        let p = protocol::format_progress(42.56, "transcoding", "half");
+        assert_eq!(p["type"], "progress");
+        assert_eq!(p["percent"], 42.6);
+
+        let r = protocol::format_result("done", Some("C:\\out.gif"), &["C:\\out.gif".to_string()]);
+        assert_eq!(r["type"], "result");
+        assert_eq!(r["success"], true);
+        assert_eq!(r["outputs"][0], "C:\\out.gif");
+
+        let e = protocol::format_error("MISSING_INPUT", "missing");
+        assert_eq!(e["type"], "error");
+        assert_eq!(e["code"], "MISSING_INPUT");
+    }
+
+    #[test]
+    fn temp_dir_guard_cleans_up_on_drop() {
+        let captured = {
+            let guard = TempDirGuard::new("sdk-drop").expect("tempdir");
+            let p = guard.path().to_path_buf();
+            fs::write(p.join("x.txt"), b"hi").expect("write");
+            assert!(p.exists());
+            p
+        };
+        assert!(!captured.exists());
+    }
+}

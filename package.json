@@ -1,0 +1,12 @@
+{
+  "name": "hangar-zero-modules",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "test": "cargo test --workspace",
+    "pack:local": "cargo build --release --workspace && node scripts/pack-and-update.mjs --module all --scope @nyanyaman --repo NyaNyaMan/hangar-zero-modules",
+    "pack:text-encoding": "cargo build --release -p text-encoding && node scripts/pack-and-update.mjs --module text-encoding --scope @nyanyaman --repo NyaNyaMan/hangar-zero-modules",
+    "pack:twitter-media": "cargo build --release -p twitter-media && node scripts/pack-and-update.mjs --module twitter-media --scope @nyanyaman --repo NyaNyaMan/hangar-zero-modules"
+  }
+}

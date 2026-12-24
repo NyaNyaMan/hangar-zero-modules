@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-24T03:21:33.436Z",
+  "runtimes": {
+    "ffmpeg": {
+      "version": "7.1",
+      "optional": false,
+      "win-x64": {
+        "archive_type": "zip",
+        "binary_path": "ffmpeg-7.1-essentials_build/bin/ffmpeg.exe",
+        "extra_binaries": [
+          "ffprobe.exe"
+        ],
+        "mirrors": [
+          "https://github.com/GyanD/codexffmpeg/releases/download/7.1/ffmpeg-7.1-essentials_build.zip"
+        ],
+        "sha256": "REPLACE_WITH_64_HEX_LOWERCASE_SHA256",
+        "size_bytes": 89128960
+      }
+    },
+    "yt-dlp": {
+      "version": "2026.12.01",
+      "optional": false,
+      "supports_self_update": true,
+      "win-x64": {
+        "archive_type": "exe",
+        "binary_path": "yt-dlp.exe",
+        "mirrors": [
+          "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.01/yt-dlp.exe"
+        ],
+        "sha256": "REPLACE_WITH_64_HEX_LOWERCASE_SHA256",
+        "size_bytes": 18874368
+      }
+    },
+    "deno": {
+      "version": "2.2.0",
+      "optional": true,
+      "win-x64": {
+        "archive_type": "zip",
+        "binary_path": "deno.exe",
+        "mirrors": [
+          "https://github.com/denoland/deno/releases/download/v2.2.0/deno-x86_64-pc-windows-msvc.zip"
+        ],
+        "sha256": "REPLACE_WITH_64_HEX_LOWERCASE_SHA256",
+        "size_bytes": 45088768
+      }
+    }
+  },
+  "modules": [
+    {
+      "id": "text-encoding",
+      "name": "文本编码检测与批量转换",
+      "description": "纯离线批量自动探测文本字符编码（UTF-8 / GB18030 / Shift-JIS / Big5 / UTF-16）并无损转换为目标编码。",
+      "version": "0.1.0",
+      "category": "text",
+      "network_scope": "offline",
+      "requires_runtimes": [],
+      "packages": {
+        "win-x64": {
+          "format": "tgz",
+          "mirrors": [
+            "https://registry.npmmirror.com/@nyanyaman/hz-text-encoding/-/hz-text-encoding-0.1.0.tgz",
+            "https://github.com/NyaNyaMan/hangar-zero-modules/releases/download/text-encoding-v0.1.0/hz-text-encoding-0.1.0.tgz"
+          ],
+          "sha256": "8dd19b4eac633cce452feee81b40ba94c1ec7059898c80c984028040c246e865",
+          "size_bytes": 304346
+        }
+      }
+    },
+    {
+      "id": "twitter-media",
+      "name": "Twitter / X 媒体保存",
+      "description": "智能识别推文中的 Twitter GIF 与普通视频（支持多图/多视频推文与本地视频离线直转）：GIF 自动走 FFmpeg 两遍调色板高质量转换，普通视频无损保存原画质 MP4。",
+      "version": "0.1.0",
+      "category": "media",
+      "network_scope": "global",
+      "requires_runtimes": [
+        "yt-dlp",
+        "ffmpeg"
+      ],
+      "packages": {
+        "win-x64": {
+          "format": "tgz",
+          "mirrors": [
+            "https://registry.npmmirror.com/@nyanyaman/hz-twitter-media/-/hz-twitter-media-0.1.0.tgz",
+            "https://github.com/NyaNyaMan/hangar-zero-modules/releases/download/twitter-media-v0.1.0/hz-twitter-media-0.1.0.tgz"
+          ],
+          "sha256": "49b323e8d79a88f9d03450f9b7a36e797aa6de12fcba3512c308ef2b39917359",
+          "size_bytes": 203392
+        }
+      }
+    }
+  ]
+}

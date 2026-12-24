@@ -1,0 +1,86 @@
+{
+  "id": "twitter-media",
+  "name": "Twitter / X 媒体保存",
+  "version": "0.1.0",
+  "description": "智能识别推文中的 Twitter GIF 与普通视频（支持多图/多视频推文与本地视频离线直转）：GIF 自动走 FFmpeg 两遍调色板高质量转换，普通视频无损保存原画质 MP4。",
+  "category": "media",
+  "network_scope": "global",
+  "requires_runtimes": ["yt-dlp", "ffmpeg"],
+  "entry": {
+    "win-x64": {
+      "command": "twitter-media.exe",
+      "args": []
+    }
+  },
+  "ui_schema": [
+    {
+      "key": "url",
+      "label": "推文链接（模式一：在线抓取）",
+      "type": "text",
+      "placeholder": "https://x.com/user/status/1234567890",
+      "description": "自动调用 yt-dlp -J --no-download 探测媒体类型并继承宿主代理；与本地视频二选一",
+      "required": false
+    },
+    {
+      "key": "local_file",
+      "label": "本地视频文件（模式二：离线直转）",
+      "type": "file",
+      "accept": ["mp4", "webm", "mov", "mkv"],
+      "placeholder": "未选择（优先于推文链接）",
+      "description": "选择本地 MP4 / WebM 后跳过下载，按音频轨兜底判断并直接处理",
+      "required": false
+    },
+    {
+      "key": "output_mode",
+      "label": "输出模式",
+      "type": "select",
+      "default": "auto",
+      "required": true,
+      "options": [
+        { "label": "自动识别（GIF 转 .gif，普通视频保存 .mp4）", "value": "auto" },
+        { "label": "强制全部转为 .gif", "value": "force_gif" },
+        { "label": "一律保存原始 .mp4（不做 GIF 转换）", "value": "force_mp4" }
+      ]
+    },
+    {
+      "key": "fps",
+      "label": "GIF 帧率 (FPS)",
+      "type": "select",
+      "default": "24",
+      "description": "仅在执行 GIF 转换时生效",
+      "required": true,
+      "options": [
+        { "label": "15 FPS（体积更小）", "value": "15" },
+        { "label": "24 FPS（推荐均衡）", "value": "24" },
+        { "label": "30 FPS（高流畅度）", "value": "30" }
+      ]
+    },
+    {
+      "key": "max_width",
+      "label": "GIF 最大宽度 (px)",
+      "type": "number",
+      "description": "等比缩放上限，仅在执行 GIF 转换时生效（范围 160–1920，原视频更窄时不放大）",
+      "default": 480,
+      "min": 160,
+      "max": 1920,
+      "step": 10,
+      "required": true
+    },
+    {
+      "key": "output_dir",
+      "label": "保存目录（可选）",
+      "type": "directory",
+      "placeholder": "默认保存到原文件目录或用户 Downloads 目录",
+      "required": false
+    },
+    {
+      "key": "cookies_file",
+      "label": "Cookies 文件（可选）",
+      "type": "file",
+      "accept": ["txt"],
+      "placeholder": "Netscape 格式 cookies.txt",
+      "description": "用于抓取需要登录或带敏感标记的推文（透传给 yt-dlp --cookies）",
+      "required": false
+    }
+  ]
+}

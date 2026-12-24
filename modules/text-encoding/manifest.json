@@ -1,0 +1,60 @@
+{
+  "id": "text-encoding",
+  "name": "文本编码检测与批量转换",
+  "version": "0.1.0",
+  "description": "纯离线批量自动探测文本字符编码（UTF-8 / GB18030 / Shift-JIS / Big5 / UTF-16）并无损转换为目标编码。",
+  "category": "text",
+  "network_scope": "offline",
+  "requires_runtimes": [],
+  "entry": {
+    "win-x64": {
+      "command": "text-encoding.exe",
+      "args": []
+    }
+  },
+  "ui_schema": [
+    {
+      "key": "files",
+      "label": "待转换文本文件",
+      "type": "files",
+      "description": "支持点击多选或直接从资源管理器拖入多个文本/字幕/代码文件",
+      "required": true
+    },
+    {
+      "key": "target_encoding",
+      "label": "目标编码",
+      "type": "select",
+      "default": "utf-8",
+      "required": true,
+      "options": [
+        { "label": "UTF-8", "value": "utf-8" },
+        { "label": "GB18030 / GBK（简体中文）", "value": "gb18030" },
+        { "label": "Shift-JIS（日文）", "value": "shift_jis" },
+        { "label": "Big5（繁体中文）", "value": "big5" },
+        { "label": "UTF-16 LE（带 BOM）", "value": "utf-16le" },
+        { "label": "UTF-16 BE（带 BOM）", "value": "utf-16be" }
+      ]
+    },
+    {
+      "key": "write_utf8_bom",
+      "label": "写入 UTF-8 BOM 头",
+      "type": "checkbox",
+      "description": "仅当目标编码为 UTF-8 时生效（适用于旧版 Windows 记事本或 Excel CSV）",
+      "default": false
+    },
+    {
+      "key": "output_dir",
+      "label": "输出目录（留空则覆盖原文件）",
+      "type": "directory",
+      "placeholder": "留空以原地覆盖源文件",
+      "required": false
+    },
+    {
+      "key": "create_backup",
+      "label": "覆盖前自动创建 .bak 备份",
+      "type": "checkbox",
+      "description": "仅在覆盖原文件模式下生效，将原始字节保存为 同名.bak",
+      "default": true
+    }
+  ]
+}
