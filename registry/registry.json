@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-24T09:35:07.174Z",
+  "updated_at": "2026-12-24T11:51:04.858Z",
   "github_mirror_prefixes": [
     "https://gh-proxy.com/",
     "https://hk.gh-proxy.com/",
@@ -144,7 +144,7 @@
       "id": "video-download",
       "name": "主流平台视频下载",
       "description": "基于 yt-dlp + FFmpeg 下载主流视频平台（B 站 / YouTube 等）视频或提取音频，支持清晰度选择、MP4/MKV 封装、字幕嵌入与可选 Cookies。",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "category": "media",
       "network_scope": "cn",
       "requires_runtimes": [
@@ -155,11 +155,11 @@
         "win-x64": {
           "format": "tgz",
           "mirrors": [
-            "https://registry.npmmirror.com/@nyanyaman/hz-video-fetch/-/hz-video-fetch-0.1.0.tgz",
-            "https://github.com/NyaNyaMan/hangar-zero-modules/releases/download/video-download-v0.1.0/hz-video-fetch-0.1.0.tgz"
+            "https://registry.npmmirror.com/@nyanyaman/hz-video-fetch/-/hz-video-fetch-0.1.1.tgz",
+            "https://github.com/NyaNyaMan/hangar-zero-modules/releases/download/video-download-v0.1.1/hz-video-fetch-0.1.1.tgz"
           ],
-          "sha256": "8ddc1451dfd82a1f99d1ea06ebba4fef0ded64c4a630798108b0bb9c49b1b520",
-          "size_bytes": 215885
+          "sha256": "671daf1fdbfb595fd9b59eafc8dd8c1194d3b9b805b4c01da960c223273a7901",
+          "size_bytes": 217718
         }
       }
     }
