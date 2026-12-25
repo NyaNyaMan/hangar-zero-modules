@@ -1,3 +1,4 @@
+mod cdp_sniffer;
 mod downloader;
 
 use std::fs;
@@ -10,10 +11,10 @@ use hz_sdk::{
 use serde::Deserialize;
 
 use crate::downloader::{
-    cleanup_part_files, detect_plugin_dir, detect_unsupported_platform, extract_url_host,
-    has_active_proxy_env, identify_platform, is_cn_direct_url, is_youtube_url, load_platform_rules,
-    move_staging_outputs, resolve_cookies_file, resolve_default_cookies_file, run_ytdlp_download,
-    Container, Quality,
+    active_proxy_url, cleanup_part_files, detect_plugin_dir, detect_unsupported_platform,
+    extract_url_host, has_active_proxy_env, identify_platform, is_cn_direct_url, is_youtube_url,
+    load_platform_rules, move_staging_outputs, resolve_cookies_file, resolve_default_cookies_file,
+    run_ytdlp_download, Container, Quality, SniffDownloadOptions,
 };
 
 #[derive(Debug, Deserialize)]
@@ -26,6 +27,8 @@ struct VideoDownloadParams {
     container: String,
     #[serde(default)]
     download_subtitles: bool,
+    #[serde(default = "default_true")]
+    enable_browser_sniff: bool,
     #[serde(default)]
     cookies_file: String,
     #[serde(default)]
@@ -38,6 +41,10 @@ fn default_quality() -> String {
 
 fn default_container() -> String {
     "mp4".to_string()
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn run() -> Result<(), (String, String)> {
@@ -92,6 +99,7 @@ fn run() -> Result<(), (String, String)> {
 
     let is_cn_direct = is_cn_direct_url(url, &rules);
     let active_proxy = has_active_proxy_env();
+    let raw_proxy_url = active_proxy_url();
     let bypass_proxy = is_cn_direct && active_proxy.is_some();
 
     let output_dir = if !params.output_dir.trim().is_empty() {
@@ -155,6 +163,21 @@ fn run() -> Result<(), (String, String)> {
 
     emit_progress(2.0, "starting", "正在启动 yt-dlp 下载任务");
 
+    let on_progress = |snap: downloader::ProgressSnapshot| {
+        let mut parts = vec![format!("下载中 {:.1}%", snap.percent)];
+        if !snap.speed.is_empty() && snap.speed != "Unknown" {
+            parts.push(snap.speed.clone());
+        }
+        if !snap.eta.is_empty() && snap.eta != "Unknown" {
+            parts.push(format!("剩余 {}", snap.eta));
+        }
+        emit_progress(
+            (snap.percent * 0.95).clamp(0.0, 95.0),
+            "downloading",
+            &parts.join(" · "),
+        );
+    };
+
     let dl_res = run_ytdlp_download(
         &ytdlp,
         ffmpeg.as_deref(),
@@ -168,25 +191,104 @@ fn run() -> Result<(), (String, String)> {
         params.download_subtitles,
         cookies_path.as_deref(),
         staging.path(),
-        |snap| {
-            let mut parts = vec![format!("下载中 {:.1}%", snap.percent)];
-            if !snap.speed.is_empty() && snap.speed != "Unknown" {
-                parts.push(snap.speed.clone());
-            }
-            if !snap.eta.is_empty() && snap.eta != "Unknown" {
-                parts.push(format!("剩余 {}", snap.eta));
-            }
-            emit_progress(
-                (snap.percent * 0.95).clamp(0.0, 95.0),
-                "downloading",
-                &parts.join(" · "),
-            );
-        },
+        None,
+        on_progress,
     );
 
-    if let Err(err) = dl_res {
+    if let Err(first_err) = dl_res {
         let _ = cleanup_part_files(staging.path());
-        return Err(("YTDLP_ERROR".to_string(), err));
+
+        if !(params.enable_browser_sniff && first_err.should_trigger_browser_sniff()) {
+            return Err(("YTDLP_ERROR".to_string(), first_err.message));
+        }
+
+        emit_progress(
+            5.0,
+            "sniffing",
+            "yt-dlp 未识别该页面，正在启动本机浏览器无头嗅探媒体流...",
+        );
+        emit_log(
+            "info",
+            "检测到 Unsupported URL / No video formats found，触发本机 Edge/Chrome 无头嗅探兜底",
+        );
+
+        let sniff = match cdp_sniffer::sniff_media_stream(
+            url,
+            bypass_proxy,
+            raw_proxy_url.as_deref(),
+        ) {
+            Ok(s) => s,
+            Err(sniff_err) => {
+                emit_log("warn", &format!("本机无头嗅探失败: {sniff_err}"));
+                return Err((
+                    "YTDLP_ERROR".to_string(),
+                    format!("{}；本机浏览器嗅探兜底未捕获可用媒体流: {sniff_err}", first_err.message),
+                ));
+            }
+        };
+
+        emit_log(
+            "info",
+            &format!(
+                "已触发本机无头嗅探并捕获媒体流（{}）: {}",
+                sniff.kind_label, sniff.media_url
+            ),
+        );
+        if !sniff.page_title.is_empty() {
+            emit_log("info", &format!("嗅探页面标题: {}", sniff.page_title));
+        }
+
+        // Write sniffed cookies to an isolated temp directory (never inside `staging`,
+        // because `move_staging_outputs` moves every non-.part file into `output_dir`).
+        let mut _temp_cookies_guard: Option<TempDirGuard> = None;
+        let effective_cookies_path: Option<PathBuf> = if cookies_path.is_some() {
+            cookies_path.clone()
+        } else if let Some(ref netscape) = sniff.netscape_cookies {
+            match TempDirGuard::new("video-download-cookies") {
+                Ok(guard) => {
+                    let cookie_file = guard.path().join("cookies.txt");
+                    if fs::write(&cookie_file, netscape.as_bytes()).is_ok() {
+                        _temp_cookies_guard = Some(guard);
+                        Some(cookie_file)
+                    } else {
+                        None
+                    }
+                }
+                Err(_) => None,
+            }
+        } else {
+            None
+        };
+
+        let sniff_opts = SniffDownloadOptions {
+            referer: Some(sniff.referer),
+            user_agent: (!sniff.user_agent.is_empty()).then_some(sniff.user_agent),
+            cookie_header: sniff.cookie_header,
+            custom_title: (!sniff.page_title.is_empty()).then_some(sniff.page_title),
+        };
+        let sniff_bypass_proxy =
+            bypass_proxy || (is_cn_direct_url(&sniff.media_url, &rules) && active_proxy.is_some());
+
+        emit_progress(10.0, "downloading", "已捕获媒体流，正在回交 yt-dlp 下载");
+        if let Err(second_err) = run_ytdlp_download(
+            &ytdlp,
+            ffmpeg.as_deref(),
+            plugin_dir.as_deref(),
+            deno_path.as_deref(),
+            sniff_bypass_proxy,
+            &rules,
+            &sniff.media_url,
+            quality,
+            container,
+            false,
+            effective_cookies_path.as_deref(),
+            staging.path(),
+            Some(&sniff_opts),
+            on_progress,
+        ) {
+            let _ = cleanup_part_files(staging.path());
+            return Err(("YTDLP_ERROR".to_string(), second_err.message));
+        }
     }
 
     emit_progress(97.0, "finalizing", "正在移动成品文件至保存目录");

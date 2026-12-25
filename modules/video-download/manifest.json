@@ -1,7 +1,7 @@
 {
   "id": "video-download",
   "name": "主流平台视频下载",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "基于 yt-dlp + FFmpeg 下载 B 站 / 抖音 / 小红书 / 快手 / 微博 / YouTube 等多平台视频或提取音频（支持分享文案自动提取、插件热更与 Deno JS 运行时）。",
   "category": "media",
   "network_scope": "cn",
@@ -53,6 +53,13 @@
       "type": "checkbox",
       "description": "尝试抓取中英文字幕（含自动生成）并封装至视频文件",
       "default": false
+    },
+    {
+      "key": "enable_browser_sniff",
+      "label": "解析失败时启用本机浏览器无头嗅探兜底",
+      "type": "checkbox",
+      "description": "当 yt-dlp 报不支持的链接或未找到视频流时，自动调用本机 Edge/Chrome 无头模式捕获 m3u8/mpd/mp4 流并回交下载",
+      "default": true
     },
     {
       "key": "cookies_file",

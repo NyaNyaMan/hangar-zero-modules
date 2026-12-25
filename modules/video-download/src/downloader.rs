@@ -202,6 +202,25 @@ pub fn resolve_cookies_file(
     Ok(default_candidate.filter(|p| p.is_file()).map(|p| (p, true)))
 }
 
+pub fn active_proxy_url() -> Option<String> {
+    for key in [
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "ALL_PROXY",
+        "https_proxy",
+        "http_proxy",
+        "all_proxy",
+    ] {
+        if let Ok(val) = std::env::var(key) {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
 pub fn has_active_proxy_env() -> Option<String> {
     for key in [
         "HTTPS_PROXY",
@@ -277,6 +296,53 @@ pub struct ProgressSnapshot {
     pub eta: String,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct SniffDownloadOptions {
+    pub referer: Option<String>,
+    pub user_agent: Option<String>,
+    pub cookie_header: Option<String>,
+    pub custom_title: Option<String>,
+}
+
+pub fn sanitize_filename_title(raw: &str) -> Option<String> {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let trimmed = collapsed.trim_matches([' ', '.', '_']);
+    if trimmed.is_empty() {
+        return None;
+    }
+    let truncated: String = trimmed.chars().take(80).collect();
+    let final_title = truncated.trim_end_matches([' ', '.', '_']).to_string();
+    (!final_title.is_empty()).then_some(final_title)
+}
+
+#[derive(Debug, Clone)]
+pub struct YtdlpFailure {
+    pub message: String,
+    pub raw_stderr: String,
+    pub raw_stdout: String,
+}
+
+impl YtdlpFailure {
+    pub fn should_trigger_browser_sniff(&self) -> bool {
+        should_trigger_browser_sniff(&self.raw_stderr, &self.raw_stdout)
+    }
+}
+
+pub fn should_trigger_browser_sniff(stderr: &str, stdout: &str) -> bool {
+    let combined = format!("{stderr}\n{stdout}").to_ascii_lowercase();
+    combined.contains("unsupported url") || combined.contains("no video formats found")
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn build_ytdlp_args(
     url: &str,
@@ -289,6 +355,7 @@ pub fn build_ytdlp_args(
     deno_path: Option<&Path>,
     bypass_proxy: bool,
     staging_dir: &Path,
+    sniff_opts: Option<&SniffDownloadOptions>,
 ) -> Vec<OsString> {
     let mut args: Vec<OsString> = Vec::new();
     for a in [
@@ -320,6 +387,31 @@ pub fn build_ytdlp_args(
     if let Some(cookies) = cookies_file {
         args.push("--cookies".into());
         args.push(cookies.as_os_str().to_os_string());
+    }
+    if let Some(sniff) = sniff_opts {
+        if let Some(ref referer) = sniff.referer {
+            let trimmed = referer.trim();
+            if !trimmed.is_empty() {
+                args.push("--referer".into());
+                args.push(trimmed.into());
+            }
+        }
+        if let Some(ref ua) = sniff.user_agent {
+            let trimmed = ua.trim();
+            if !trimmed.is_empty() {
+                args.push("--user-agent".into());
+                args.push(trimmed.into());
+            }
+        }
+        if cookies_file.is_none() {
+            if let Some(ref cookie_hdr) = sniff.cookie_header {
+                let trimmed = cookie_hdr.trim();
+                if !trimmed.is_empty() {
+                    args.push("--add-headers".into());
+                    args.push(format!("Cookie:{trimmed}").into());
+                }
+            }
+        }
     }
     if is_youtube_url(url) {
         args.push("--sleep-requests".into());
@@ -399,7 +491,14 @@ pub fn build_ytdlp_args(
         }
     }
 
-    let tmpl = staging_dir.join("%(title).80B [%(id)s].%(ext)s");
+    let tmpl = if let Some(title) = sniff_opts
+        .and_then(|s| s.custom_title.as_deref())
+        .and_then(sanitize_filename_title)
+    {
+        staging_dir.join(format!("{title}.%(ext)s"))
+    } else {
+        staging_dir.join("%(title).80B [%(id)s].%(ext)s")
+    };
     args.push("-o".into());
     args.push(tmpl.as_os_str().to_os_string());
     args.push(url.into());
@@ -603,8 +702,9 @@ pub fn run_ytdlp_download<F>(
     download_subtitles: bool,
     cookies_file: Option<&Path>,
     staging_dir: &Path,
+    sniff_opts: Option<&SniffDownloadOptions>,
     on_progress: F,
-) -> Result<(), String>
+) -> Result<(), YtdlpFailure>
 where
     F: Fn(ProgressSnapshot),
 {
@@ -619,6 +719,7 @@ where
         deno_path,
         bypass_proxy,
         staging_dir,
+        sniff_opts,
     );
 
     let mut cmd = new_ytdlp_command(ytdlp);
@@ -638,9 +739,11 @@ where
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("启动 yt-dlp 失败 ({}): {e}", ytdlp.display()))?;
+    let mut child = cmd.spawn().map_err(|e| YtdlpFailure {
+        message: format!("启动 yt-dlp 失败 ({}): {e}", ytdlp.display()),
+        raw_stderr: String::new(),
+        raw_stdout: String::new(),
+    })?;
 
     let stderr_handle = child.stderr.take().map(|stderr| {
         thread::spawn(move || {
@@ -683,9 +786,11 @@ where
         });
     }
 
-    let status = child
-        .wait()
-        .map_err(|e| format!("等待 yt-dlp 进程失败: {e}"))?;
+    let status = child.wait().map_err(|e| YtdlpFailure {
+        message: format!("等待 yt-dlp 进程失败: {e}"),
+        raw_stderr: String::new(),
+        raw_stdout: stdout_tail.join("\n"),
+    })?;
     let stderr_lines = stderr_handle
         .and_then(|h| h.join().ok())
         .unwrap_or_default();
@@ -695,12 +800,11 @@ where
         if cleaned > 0 {
             emit_log("info", &format!("已清理 {cleaned} 个残留 .part/.ytdl 临时文件"));
         }
-        return Err(format_ytdlp_failure(
-            status.code(),
-            &stderr_lines,
-            &stdout_tail,
-            rules,
-        ));
+        return Err(YtdlpFailure {
+            message: format_ytdlp_failure(status.code(), &stderr_lines, &stdout_tail, rules),
+            raw_stderr: stderr_lines.join("\n"),
+            raw_stdout: stdout_tail.join("\n"),
+        });
     }
 
     Ok(())
@@ -730,6 +834,7 @@ mod tests {
             Some(Path::new("C:\\bin\\deno.exe")),
             true,
             Path::new("C:\\tmp"),
+            None,
         ));
         assert!(v_args
             .windows(2)
@@ -759,6 +864,7 @@ mod tests {
             None,
             false,
             Path::new("C:\\tmp"),
+            None,
         ));
         assert!(a_args.windows(2).any(|w| w == ["--audio-format", "mp3"]));
         assert!(!a_args.iter().any(|a| a == "--embed-subs"));
@@ -922,5 +1028,78 @@ mod tests {
         let cookie_err = vec!["ERROR: [Douyin] Fresh cookies (not necessarily logged in) are needed".to_string()];
         let cookie_msg = format_ytdlp_failure(Some(1), &cookie_err, &[], &rules);
         assert!(cookie_msg.contains("Cookies"));
+    }
+
+    #[test]
+    fn sniff_trigger_and_args_work_cleanly() {
+        assert!(should_trigger_browser_sniff(
+            "ERROR: Unsupported URL: https://api.xiaoheihe.cn/share/123",
+            ""
+        ));
+        assert!(should_trigger_browser_sniff(
+            "ERROR: [XiaoHongShu] 123: No video formats found!",
+            ""
+        ));
+        assert!(!should_trigger_browser_sniff(
+            "ERROR: HTTP Error 403: Forbidden",
+            ""
+        ));
+
+        let title = sanitize_filename_title("测试:标题/带*非法?字符  视频").expect("title");
+        assert!(!title.contains(':'));
+        assert!(!title.contains('/'));
+        assert!(!title.contains('*'));
+        assert!(!title.contains('?'));
+
+        let sniff_opts = SniffDownloadOptions {
+            referer: Some("https://example.com/post/1".to_string()),
+            user_agent: Some("CustomUA/1.0".to_string()),
+            cookie_header: Some("sid=abc".to_string()),
+            custom_title: Some("小黑盒:精彩视频".to_string()),
+        };
+        let args = to_strings(build_ytdlp_args(
+            "https://cdn.example.com/live/master.m3u8",
+            Quality::Best,
+            Container::Mp4,
+            false,
+            None,
+            None,
+            None,
+            None,
+            false,
+            Path::new("C:\\tmp"),
+            Some(&sniff_opts),
+        ));
+        assert!(args
+            .windows(2)
+            .any(|w| w == ["--referer", "https://example.com/post/1"]));
+        assert!(args
+            .windows(2)
+            .any(|w| w == ["--user-agent", "CustomUA/1.0"]));
+        assert!(args
+            .windows(2)
+            .any(|w| w == ["--add-headers", "Cookie:sid=abc"]));
+        assert!(args
+            .iter()
+            .any(|a| a.contains("小黑盒_精彩视频.%(ext)s")));
+
+        // Explicit cookies_file suppresses duplicate Cookie header
+        let args_with_file = to_strings(build_ytdlp_args(
+            "https://cdn.example.com/live/master.m3u8",
+            Quality::Best,
+            Container::Mp4,
+            false,
+            Some(Path::new("C:\\sniff-cookies.txt")),
+            None,
+            None,
+            None,
+            false,
+            Path::new("C:\\tmp"),
+            Some(&sniff_opts),
+        ));
+        assert!(args_with_file
+            .windows(2)
+            .any(|w| w == ["--cookies", "C:\\sniff-cookies.txt"]));
+        assert!(!args_with_file.iter().any(|a| a == "--add-headers"));
     }
 }
