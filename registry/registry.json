@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-25T04:54:47.592Z",
+  "updated_at": "2026-12-25T05:14:53.168Z",
   "github_mirror_prefixes": [
     "https://gh-proxy.com/",
     "https://hk.gh-proxy.com/",
@@ -166,12 +166,12 @@
   ],
   "ytdlp_plugins": {
     "package": "@nyanyaman/hz-ytdlp-plugins",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "mirrors": [
-      "https://registry.npmmirror.com/@nyanyaman/hz-ytdlp-plugins/-/hz-ytdlp-plugins-0.1.0.tgz",
-      "https://github.com/NyaNyaMan/hangar-zero-modules/releases/download/ytdlp-plugins-v0.1.0/hz-ytdlp-plugins-0.1.0.tgz"
+      "https://registry.npmmirror.com/@nyanyaman/hz-ytdlp-plugins/-/hz-ytdlp-plugins-0.1.1.tgz",
+      "https://github.com/NyaNyaMan/hangar-zero-modules/releases/download/ytdlp-plugins-v0.1.1/hz-ytdlp-plugins-0.1.1.tgz"
     ],
-    "sha256": "dd45e0ba3dad587c77696bd3bc640c8ec27fbc194e16f882dd7785488f3da0bd",
-    "size_bytes": 4911
+    "sha256": "8a30a6a294ef3b3aab0b0df6a572eb0120c6b8f9347926e688aadd9cc41dc50d",
+    "size_bytes": 9652
   }
 }
