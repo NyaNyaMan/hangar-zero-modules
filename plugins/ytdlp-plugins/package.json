@@ -1,6 +1,6 @@
 {
   "name": "@nyanyaman/hz-ytdlp-plugins",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Shared yt-dlp extractor hotfix plugins (Douyin/Xiaohongshu) and platform rules for Hangar Zero",
   "files": [
     "hz_cn_fixes",
