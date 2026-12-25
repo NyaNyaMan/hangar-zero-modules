@@ -1,7 +1,7 @@
 {
   "id": "video-download",
   "name": "主流平台视频下载",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "基于 yt-dlp + FFmpeg 下载 B 站 / 抖音 / 小红书 / 快手 / 微博 / YouTube 等多平台视频或提取音频（支持分享文案自动提取、插件热更与 Deno JS 运行时）。",
   "category": "media",
   "network_scope": "cn",
@@ -59,8 +59,8 @@
       "label": "Cookies 文件（可选）",
       "type": "file",
       "accept": ["txt"],
-      "placeholder": "Netscape 格式 cookies.txt",
-      "description": "用于下载会员/登录可见的高码率或受限视频（透传 --cookies）",
+      "placeholder": "Netscape 格式 cookies.txt（留空自动读取默认路径）",
+      "description": "用于下载会员/登录可见的高码率或受限视频（透传 --cookies）；留空时若存在 %LOCALAPPDATA%\\HangarZero\\cookies.txt 将自动加载",
       "required": false
     },
     {

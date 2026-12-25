@@ -11,8 +11,9 @@ use serde::Deserialize;
 
 use crate::downloader::{
     cleanup_part_files, detect_plugin_dir, detect_unsupported_platform, extract_url_host,
-    has_active_proxy_env, identify_platform, is_cn_direct_url, load_platform_rules,
-    move_staging_outputs, run_ytdlp_download, Container, Quality,
+    has_active_proxy_env, identify_platform, is_cn_direct_url, is_youtube_url, load_platform_rules,
+    move_staging_outputs, resolve_cookies_file, resolve_default_cookies_file, run_ytdlp_download,
+    Container, Quality,
 };
 
 #[derive(Debug, Deserialize)]
@@ -70,21 +71,9 @@ fn run() -> Result<(), (String, String)> {
     let container = Container::parse(&params.container)
         .map_err(|e| ("INVALID_PARAMS".to_string(), e))?;
 
-    let cookies_path = {
-        let trimmed = params.cookies_file.trim();
-        if trimmed.is_empty() {
-            None
-        } else {
-            let p = PathBuf::from(trimmed);
-            if !p.is_file() {
-                return Err((
-                    "MISSING_COOKIES".to_string(),
-                    format!("指定的 cookies.txt 文件不存在: {trimmed}"),
-                ));
-            }
-            Some(p)
-        }
-    };
+    let cookies_resolved = resolve_cookies_file(&params.cookies_file, resolve_default_cookies_file())
+        .map_err(|e| ("MISSING_COOKIES".to_string(), e))?;
+    let cookies_path = cookies_resolved.as_ref().map(|(p, _)| p.clone());
 
     let ytdlp = resolve_ytdlp().ok_or_else(|| {
         (
@@ -141,8 +130,21 @@ fn run() -> Result<(), (String, String)> {
         emit_log("info", &format!("已附加 Deno JS 运行时: {}", deno.display()));
     }
 
-    if let Some(ref c) = cookies_path {
-        emit_log("info", &format!("已启用 Cookies 文件: {}", c.display()));
+    if let Some((ref c, is_default)) = cookies_resolved {
+        if is_default {
+            emit_log(
+                "info",
+                &format!("已自动加载默认 Cookies 文件: {}", c.display()),
+            );
+        } else {
+            emit_log("info", &format!("已启用 Cookies 文件: {}", c.display()));
+        }
+    }
+    if is_youtube_url(url) {
+        emit_log(
+            "info",
+            "检测到 YouTube 链接，已附加 --sleep-requests 1 降低请求频率",
+        );
     }
     if quality.is_audio_only() && ffmpeg.is_none() {
         return Err((

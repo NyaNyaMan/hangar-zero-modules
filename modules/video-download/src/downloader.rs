@@ -161,6 +161,47 @@ pub fn identify_platform<'a>(url: &str, rules: &'a PlatformRules) -> Option<&'a 
         .find(|p| p.domains.iter().any(|d| host_matches_domain(&host, d)))
 }
 
+pub fn is_youtube_url(url: &str) -> bool {
+    let Some(host) = extract_url_host(url) else {
+        return false;
+    };
+    host_matches_domain(&host, "youtube.com") || host_matches_domain(&host, "youtu.be")
+}
+
+pub fn resolve_default_cookies_file() -> Option<PathBuf> {
+    #[cfg(windows)]
+    if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
+        let trimmed = local_app_data.trim();
+        if !trimmed.is_empty() {
+            let p = PathBuf::from(trimmed)
+                .join("HangarZero")
+                .join("cookies.txt");
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+/// Resolves the cookies file to pass to `yt-dlp`:
+/// - If `explicit` is non-empty, validates it exists and returns `(path, false)`.
+/// - Otherwise falls back to `default_candidate` if present and returns `(path, true)`.
+pub fn resolve_cookies_file(
+    explicit: &str,
+    default_candidate: Option<PathBuf>,
+) -> Result<Option<(PathBuf, bool)>, String> {
+    let trimmed = explicit.trim();
+    if !trimmed.is_empty() {
+        let p = PathBuf::from(trimmed);
+        if !p.is_file() {
+            return Err(format!("指定的 cookies.txt 文件不存在: {trimmed}"));
+        }
+        return Ok(Some((p, false)));
+    }
+    Ok(default_candidate.filter(|p| p.is_file()).map(|p| (p, true)))
+}
+
 pub fn has_active_proxy_env() -> Option<String> {
     for key in [
         "HTTPS_PROXY",
@@ -279,6 +320,10 @@ pub fn build_ytdlp_args(
     if let Some(cookies) = cookies_file {
         args.push("--cookies".into());
         args.push(cookies.as_os_str().to_os_string());
+    }
+    if is_youtube_url(url) {
+        args.push("--sleep-requests".into());
+        args.push("1".into());
     }
 
     match quality {
@@ -720,6 +765,45 @@ mod tests {
         assert!(!a_args.iter().any(|a| a == "--plugin-dirs"));
         assert!(!a_args.iter().any(|a| a == "--js-runtimes"));
         assert!(!a_args.iter().any(|a| a == "--proxy"));
+        assert!(a_args.windows(2).any(|w| w == ["--sleep-requests", "1"]));
+        assert!(!v_args.windows(2).any(|w| w == ["--sleep-requests", "1"]));
+    }
+
+    #[test]
+    fn youtube_url_detection_and_cookies_fallback_work() {
+        assert!(is_youtube_url("https://www.youtube.com/watch?v=abc"));
+        assert!(is_youtube_url("https://youtu.be/dQw4w9WgXcQ"));
+        assert!(is_youtube_url("https://music.youtube.com/watch?v=xyz"));
+        assert!(!is_youtube_url("https://www.bilibili.com/video/BV1xx"));
+        assert!(!is_youtube_url("https://v.douyin.com/iRNBhojb/"));
+
+        let tmp = TempDirGuard::new("vd-cookies").expect("tempdir");
+        let default_file = tmp.path().join("cookies.txt");
+        let explicit_file = tmp.path().join("custom.txt");
+        fs::write(&default_file, b"# Netscape HTTP Cookie File\n").unwrap();
+        fs::write(&explicit_file, b"# Netscape HTTP Cookie File\n").unwrap();
+
+        // Explicit wins over default.
+        let res = resolve_cookies_file(
+            &explicit_file.to_string_lossy(),
+            Some(default_file.clone()),
+        )
+        .expect("explicit ok");
+        assert_eq!(res, Some((explicit_file, false)));
+
+        // Empty falls back to default.
+        let res = resolve_cookies_file("   ", Some(default_file.clone())).expect("default ok");
+        assert_eq!(res, Some((default_file.clone(), true)));
+
+        // Missing explicit returns error even when default exists.
+        assert!(resolve_cookies_file(
+            &tmp.path().join("missing.txt").to_string_lossy(),
+            Some(default_file),
+        )
+        .is_err());
+
+        // Neither provided returns None.
+        assert_eq!(resolve_cookies_file("", None).expect("none ok"), None);
     }
 
     #[test]
